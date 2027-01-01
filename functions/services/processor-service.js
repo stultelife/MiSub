@@ -4,6 +4,7 @@
  */
 
 import { generateCombinedNodeList } from './subscription-service.js';
+import { renderQuickRouting } from '../modules/subscription/quick-routing.js';
 import { transformBuiltinSubscription } from '../modules/subscription/transformer-factory.js';
 import {
     renderClashFromIniTemplate,
@@ -212,6 +213,18 @@ export class ProcessorService {
                 content: base64EncodeUtf8(combinedNodeList),
                 contentType: 'text/plain; charset=utf-8',
                 headers: userInfoHeader ? { 'Subscription-Userinfo': userInfoHeader } : {},
+            };
+        }
+
+        if (targetFormat === 'clash' && builtinOptions.quickRouting?.enabled === true) {
+            return {
+                content: renderQuickRouting(
+                    combinedNodeList,
+                    { ...builtinOptions, managedConfigUrl },
+                    builtinOptions.quickRouting
+                ),
+                contentType: 'application/x-yaml; charset=utf-8',
+                headers: { 'X-MiSub-Mode': 'quick-routing-clash' },
             };
         }
 

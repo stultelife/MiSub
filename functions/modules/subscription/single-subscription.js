@@ -1,4 +1,5 @@
-import { namePreviewNodes } from '../../services/source-naming.js';
+import { namePreviewNodes, writeSourceName } from '../../services/source-naming.js';
+import { createSourceNamer } from '../../utils/source-naming.js';
 import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse } from '../utils.js';
 import { parseNodeInfo } from '../utils/geo-utils.js';
@@ -47,13 +48,21 @@ export async function handleSingleSubscriptionMode(
         return createJsonResponse({ error: '订阅不存在或已禁用' }, 404);
     }
 
+    const settings = (await storageAdapter.get(KV_KEY_SETTINGS)) || {};
     // 检查是否为手工节点
     if (!subscription.url.startsWith('http') || subscription.isManualNode) {
-        // 手工节点：直接解析节点URL
-        const nodeInfo = parseNodeInfo(subscription.url);
+        const label = typeof subscription.name === 'string' ? subscription.name.trim() : '';
+        const url =
+            settings.autoRenameBySource && label
+                ? writeSourceName(
+                      subscription.url,
+                      createSourceNamer(settings)(label, subscription.group, true)
+                  )
+                : subscription.url;
+        const nodeInfo = parseNodeInfo(url);
         const manualNodeResult = {
             subscriptionName: subscription.name || '手工节点',
-            url: subscription.url,
+            url,
             success: true,
             nodes: [
                 {
@@ -78,7 +87,6 @@ export async function handleSingleSubscriptionMode(
     }
 
     // HTTP订阅：D1 节点持久化开启时只读快照；否则实时拉取（失败回退保护性缓存）。
-    const settings = (await storageAdapter.get(KV_KEY_SETTINGS)) || {};
     if (isNodePersistenceEnabled(env, settings)) {
         const snapshot =
             (await getNodeSnapshotForOutput(env, subscription)) ||

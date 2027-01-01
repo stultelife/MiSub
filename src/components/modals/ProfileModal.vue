@@ -7,6 +7,7 @@
     import NodeSelector from './ProfileModal/NodeSelector.vue';
     import { useManualNodes } from '../../composables/useManualNodes.js';
     import { useDataStore } from '../../stores/useDataStore.js';
+    import { createSourceNamer } from '../../../functions/utils/source-naming.js';
     import { useSettingsStore } from '../../stores/settings.js';
     import { useI18n } from '@/i18n/index.js';
     import { DEFAULT_GROUP_KEY } from '@/composables/manual-nodes/groups.js';
@@ -191,8 +192,16 @@
         });
     });
 
+    const selectableManualNodes = computed(() => {
+        const nodes = props.allManualNodes || [];
+        const config = settingsStore.config;
+        if (!config.autoRenameBySource) return nodes;
+        const rename = createSourceNamer(config);
+        return nodes.map((node) => ({ ...node, name: rename(node.name, node.group, true) }));
+    });
+
     const filteredManualNodes = computed(() => {
-        let nodes = props.allManualNodes;
+        let nodes = selectableManualNodes.value;
 
         if (activeManualNodeGroupFilter.value) {
             if (activeManualNodeGroupFilter.value === DEFAULT_GROUP_KEY) {
@@ -352,6 +361,7 @@
             nextTick(() => profileFormRef.value?.focusNameInput());
             return;
         }
+        if (profileFormRef.value?.validateRouting?.() === false) return;
         const profileToSave = JSON.parse(JSON.stringify(localProfile.value));
         if (profileToSave.expiresAt) {
             try {
@@ -579,7 +589,7 @@
                         v-show="activeResourceTab === 'manualNodes' || activeResourceTab === 'all'"
                     >
                         <NodeSelector
-                            :nodes="allManualNodes"
+                            :nodes="selectableManualNodes"
                             :filtered-nodes="filteredManualNodes"
                             :search-term="nodeSearchTerm"
                             :active-group-filter="activeManualNodeGroupFilter"

@@ -133,6 +133,48 @@ describe('manual Clash import', () => {
         wrapper.unmount();
     });
 
+    it('names auto-grouped YAML at import, in the manual list and on export', async () => {
+        const labels = ['JP-V4', 'JP-V6', 'JP-EdgeLab', 'DE v4', 'DE v6'];
+        const expected = [
+            '🇯🇵 自建 日本 IPv4 01',
+            '🇯🇵 自建 日本 IPv6 02',
+            '🇯🇵 自建 日本 EdgeLab 03',
+            '🇩🇪 自建 德国 IPv4 01',
+            '🇩🇪 自建 德国 IPv6 02',
+        ];
+        const input = yaml.replace(/Demo (\d)/g, (_, i) => labels[i]);
+        const wrapper = openDialog(input, '');
+        for (const name of expected) expect(wrapper.text()).toContain(name);
+        wrapper.findComponent(Modal).vm.$emit('confirm');
+        await flushPromises();
+        const nodes = useDataStore().subscriptions;
+        expect(nodes[0].group).toMatch(/^导入 /);
+        const list = useManualNodes(() => {}).displayManualNodes;
+        expect(list.value.map((n) => n.name)).toEqual(expected);
+        const config = useSettingsStore().config;
+        const output = await generateCombinedNodeList({ config }, config, 'test', nodes);
+        expect(
+            output
+                .trim()
+                .split('\n')
+                .map((url) => urlToClashProxy(url).name)
+        ).toEqual(expected);
+        useSettingsStore().updateConfig({ autoRenameBySource: false });
+        expect(list.value.map((n) => n.name)).toEqual(labels);
+        wrapper.unmount();
+    });
+
+    it('shows the generated label for a single pasted URI and accepts the original name group', async () => {
+        const wrapper = openDialog('trojan://demo@server.example:443#JP-V6', '');
+        expect(wrapper.text()).toContain('🇯🇵 自建 日本 IPv6 01');
+        await wrapper.setProps({
+            editingNode: { url: 'trojan://demo@server.example:443#JP-V6', group: '原名' },
+        });
+        expect(wrapper.text()).not.toContain('自建');
+        expect(wrapper.text()).toContain('JP-V6');
+        wrapper.unmount();
+    });
+
     it('previews copied inline entries without a header and renames by group on import', async () => {
         const input = ['狮城', 'SGP 3']
             .map(

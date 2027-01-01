@@ -404,6 +404,7 @@ export async function maybeRefreshDueNodes(context, subscriptions = null, option
         (sub) =>
             sub?.id &&
             sub.enabled !== false &&
+            !sub.isManualNode &&
             typeof sub.url === 'string' &&
             /^https?:\/\//i.test(sub.url) &&
             sub.autoUpdate !== false
@@ -543,6 +544,7 @@ function collectRemoteSubscriptions(subscriptions = []) {
         (sub) =>
             sub?.id &&
             sub.enabled !== false &&
+            !sub.isManualNode &&
             typeof sub.url === 'string' &&
             /^https?:\/\//i.test(sub.url)
     );

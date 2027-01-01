@@ -558,6 +558,8 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
     // expiration notice as a node instead of dropping a comment line.
     const DEFAULT_EXPIRED_NODE = `trojan://00000000-0000-0000-0000-000000000000@127.0.0.1:443#${encodeURIComponent('您的订阅已到期')}`;
 
+    const targetFormat = determineTargetFormat(userAgentHeader, url.searchParams);
+    const isClashProfile = targetFormat === 'clash' && !urlList && !isHiddifyAgent(userAgentHeader);
     let currentProfile = null;
     let isExternalMode = false;
     let useBuiltin = true;
@@ -573,7 +575,11 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
             profileEngineMode: profileSub.engineMode,
             globalEngineMode: globalSub.engineMode,
         });
-        isExternalMode = effectiveEngine === 'external';
+        // A quick-routing Clash request stays on this Worker, even if the
+        // saved profile previously used a third-party converter.
+        isExternalMode =
+            effectiveEngine === 'external' &&
+            !(isClashProfile && targetProf?.quickRouting?.enabled === true);
         useBuiltin = !isExternalMode;
         const flags = resolveBuiltinEngineFlags(config, isExternalMode);
         shouldSkipCertificateVerify = flags.shouldSkipCertificateVerify;
@@ -758,8 +764,10 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         initEngineFlags(null);
     }
 
-    // 使用统一的确定目标格式的方法（此方法中包含了处理各类客户端如 Surge 等对应版本的最新支持规则）
-    let targetFormat = determineTargetFormat(userAgentHeader, url.searchParams);
+    const quickRouting =
+        isClashProfile && !isProfileExpired && currentProfile?.quickRouting?.enabled === true
+            ? currentProfile.quickRouting
+            : null;
 
     // [Access Log] Record access log and stats if enabled
     if (!url.searchParams.has('callback_token') && !shouldSkipLogging && config.enableAccessLog) {
@@ -828,7 +836,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
               globalTemplateUrl
           )
         : globalTemplateUrl;
-    const templateSource = resolveTemplateSource(templateUrl);
+    const templateSource = resolveTemplateSource(quickRouting ? '' : templateUrl);
 
     // [逻辑统一] 规则等级：URL 参数 > 订阅组设置 > 全局设置 > 默认值 (std)
     // [重要变更] 如果使用了远程自定义配置 (templateSource.kind === 'remote')，则完全禁用内置等级 (强制为 none)
@@ -1004,7 +1012,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         if (!stats?.sourceCount || stats.upstreamSuccessCount > 0) {
             const cacheSaved = await setCache(storageAdapter, cacheKey, freshNodes, sourceNames, {
                 trafficNodes: config.enableTrafficNode === true,
-                ...(config.autoRenameBySource && { sourceNaming: true }),
+                ...(config.autoRenameBySource && { sourceNaming: 2 }),
             });
             const freshNodeCount = freshNodes.split('\n').filter((line) => line.trim()).length;
             const existingCache = cacheSaved ? null : await storageAdapter.get(cacheKey);
@@ -1075,7 +1083,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
             // 让聚合缓存按「是否注入伪节点」区分，开关一变旧缓存立即失效。
             cacheFlags: {
                 trafficNodes: config.enableTrafficNode === true,
-                ...(config.autoRenameBySource && { sourceNaming: true }),
+                ...(config.autoRenameBySource && { sourceNaming: 2 }),
             },
         }));
         performanceDiagnostics.end(diagnosticRecord, 'nodesMs');
@@ -1444,7 +1452,8 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         enableTfo: finalEnableTfo,
         ruleLevel: ruleLevel, // 统一后的规则等级
         regionOverrides: Array.isArray(config.regionOverrides) ? config.regionOverrides : [],
-        isMeta: isMetaCore(userAgentHeader, url.searchParams),
+        isMeta: Boolean(quickRouting) || isMetaCore(userAgentHeader, url.searchParams),
+        quickRouting,
         customDnsOverride: config.customDnsOverride || '',
         dnsMode:
             url.searchParams.get('dns-mode') ||
@@ -1546,6 +1555,14 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
 
             return new Response(finalContent || '', { headers: responseHeaders });
         } catch (e) {
+            // Never deliver a raw node list when a requested routing policy
+            // fails to render. Clients can keep their last working profile.
+            if (quickRouting) {
+                return new Response('Unable to render the requested routing profile.', {
+                    status: 502,
+                    headers: { 'Cache-Control': 'no-store', 'X-MiSub-Mode': 'quick-routing-error' },
+                });
+            }
             builtinRenderError = e;
             console.error(`[Builtin${targetFormat}] Generation failed:`, e);
             if (targetFormat === 'clash' && e instanceof RemoteTemplateUnavailableError) {
