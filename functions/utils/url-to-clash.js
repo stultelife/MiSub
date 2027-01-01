@@ -60,6 +60,21 @@ function extractName(url) {
     }
 }
 
+function applyTransportHints(proxy, params) {
+    const ipVersion = params.get('ip-version');
+    if (['dual', 'ipv4', 'ipv6', 'ipv4-prefer', 'ipv6-prefer'].includes(ipVersion))
+        proxy['ip-version'] = ipVersion;
+    const ech = {};
+    const enable = params.get('ech-enable');
+    if (enable === '1' || enable === 'true') ech.enable = true;
+    if (enable === '0' || enable === 'false') ech.enable = false;
+    for (const key of ['config', 'query-server-name']) {
+        const value = params.get('ech-' + key);
+        if (value) ech[key] = value;
+    }
+    if (Object.keys(ech).length) proxy['ech-opts'] = ech;
+}
+
 /**
  * Base64 解码支持 (处理 URL Safe)
  */
@@ -148,6 +163,7 @@ function parseVlessUrl(url) {
             uuid,
         };
 
+        applyTransportHints(proxy, params);
         if (params.has('udp')) proxy.udp = ['1', 'true'].includes(params.get('udp'));
         if (params.has('encryption')) {
             proxy.encryption = params.get('encryption');
@@ -818,6 +834,7 @@ function parseHysteria2Url(url) {
             auth: password,
         };
 
+        applyTransportHints(proxy, params);
         // SNI（兼容 Shadowrocket 的 peer 参数）
         const sniParam = params.get('sni') || params.get('peer');
         if (sniParam) {

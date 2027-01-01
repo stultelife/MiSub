@@ -2,6 +2,7 @@
     import { computed, ref, watch } from 'vue';
     import { useDataStore } from '@/stores/useDataStore.js';
     import { useI18n } from '@/i18n/index.js';
+    import { parseIniTemplate } from '../../../../../functions/modules/subscription/template-parsers/ini-template-parser.js';
 
     const { t } = useI18n();
 
@@ -47,6 +48,13 @@ overwrite_original_rules=true`;
     const selectedTemplate = computed(
         () => localTemplates.value.find((item) => item.id === selectedId.value) || null
     );
+    const ruleSummary = computed(() => {
+        const { rules } = parseIniTemplate(selectedTemplate.value?.content);
+        return {
+            count: rules.length,
+            hasFinal: rules.some((rule) => rule.policy && ['final', 'match'].includes(rule.type)),
+        };
+    });
     const hasTemplates = computed(() => localTemplates.value.length > 0);
 
     function cloneTemplates(items) {
@@ -250,6 +258,24 @@ overwrite_original_rules=true`;
                         class="block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 font-mono text-xs leading-relaxed dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
                     ></textarea>
                 </label>
+                <p
+                    role="status"
+                    class="text-xs"
+                    :class="
+                        ruleSummary.hasFinal
+                            ? 'text-gray-500 dark:text-gray-400'
+                            : 'text-amber-700 dark:text-amber-300'
+                    "
+                >
+                    {{
+                        t(
+                            ruleSummary.hasFinal
+                                ? 'settings.ruleTemplateRulesReady'
+                                : 'settings.ruleTemplateMissingFinal',
+                            { count: ruleSummary.count }
+                        )
+                    }}
+                </p>
 
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <label

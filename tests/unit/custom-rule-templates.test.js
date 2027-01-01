@@ -82,6 +82,29 @@ describe('自定义规则模板 Phase 1 后端模型/API/渲染', () => {
         expect(getJson.data[0].name).toBe('自定义规则模板 A');
     });
 
+    it('rejects incomplete template saves without discarding previously stored content', async () => {
+        const valid = { id: 'demo', name: 'Demo', content: '[Rule]\nMATCH,DIRECT' };
+        const storage = createMemoryStorage({ misub_rule_templates_v1: [valid] });
+        const save = (templates) =>
+            handleRuleTemplatesRequest(
+                new Request('https://example.com/api/rule_templates', {
+                    method: 'POST',
+                    body: JSON.stringify({ templates }),
+                }),
+                { __TEST_STORAGE_ADAPTER: storage }
+            );
+
+        expect((await save(undefined)).status).toBe(400);
+        expect((await save([valid, { content: '' }])).status).toBe(400);
+        expect(
+            (await save([{ ...valid, content: '[Rule]\n' + 'X'.repeat(128 * 1024) }])).status
+        ).toBe(400);
+        expect((await save(Array(51).fill(valid))).status).toBe(400);
+        expect(storage.put).not.toHaveBeenCalled();
+        expect((await save([])).status).toBe(200);
+        expect(storage.put).toHaveBeenCalledWith('misub_rule_templates_v1', []);
+    });
+
     it('resolves custom template source and renders clash yaml without remote fetch', async () => {
         const storageAdapter = createMemoryStorage({
             misub_rule_templates_v1: [

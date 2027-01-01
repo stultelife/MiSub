@@ -1,3 +1,4 @@
+import { hasLandingFilter } from './mihomo-chain-proxy.js';
 import { groupNodeLinesByRegion } from './region-groups.js';
 import { AI_SERVICE_RULES } from './builtin-rules-provider.js';
 import { DNS_PROXY_GROUP } from './safe-dns.js';
@@ -410,6 +411,20 @@ export function applySmartModelOptimizations(model) {
     // 7. 最后进行全局修剪与去重 (始终执行，保证输出质量)
     dedupeGroupsByName(model);
     pruneInvalidMembers(model);
+    // A filtered chain is materialized after this pass. Keep its empty
+    // selectors and references instead of silently rebuilding an all-node chain.
+    if (model.meta?.source === 'ini' && model.meta?.isMeta && model.extras?.chainProxy?.length) {
+        const groups = new Map(model.groups.map((group) => [group.name, group]));
+        for (const { group, entry } of model.extras.chainProxy) {
+            const landing = groups.get(group);
+            if (!landing || !hasLandingFilter(landing)) continue;
+            const relay = groups.get(entry);
+            for (const selector of [landing, relay]) {
+                if (selector && !selector.members.includes('REJECT'))
+                    selector.members.push('REJECT');
+            }
+        }
+    }
     pruneEmptyGroups(model);
 
     return model;

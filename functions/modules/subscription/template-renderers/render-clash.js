@@ -197,6 +197,39 @@ function mapRule(rule, ruleProviderMap) {
     return `${type},${rule.value},${target}`;
 }
 
+// 旧版链式模板有时只粘贴到前几个应用规则。仅修补这个预设的输出，
+// 不改保存的模板，也不替其他自定义模板决定未匹配流量的去向。
+function appendLegacyChainFallback(config, model) {
+    if (model.meta.source !== 'ini' || config.rules.some((rule) => rule.startsWith('MATCH,'))) {
+        return;
+    }
+    const legacyChain = model.extras.chainProxy?.some(
+        ({ group, entry, prefix }) =>
+            group === '🖥️ 落地选择' && entry === '🔗 中继选择' && prefix === '经中继｜'
+    );
+    if (!legacyChain) return;
+    const groups = new Set(config['proxy-groups'].map((group) => group.name));
+    if (!['🚀 默认代理', '🎯 直连', '🐟 漏网之鱼'].every((name) => groups.has(name))) return;
+
+    // 已有的本地规则和对应的 MRS 规则集均保留原策略，不再追加同一类别。
+    function addGeoRule(type, value, policy) {
+        const key = (type + '/' + value).toLowerCase();
+        const exists = model.rules.some((rule) => {
+            const source = String(rule.value || '').toLowerCase();
+            if (rule.type === 'rule-set')
+                return source.split(/[?#]/)[0].endsWith('/' + key + '.mrs');
+            return rule.type + '/' + source === key;
+        });
+        if (!exists) config.rules.push([type, value, policy].join(','));
+    }
+    if (model.meta.isMeta) {
+        addGeoRule('GEOSITE', 'geolocation-!cn', '🚀 默认代理');
+        addGeoRule('GEOSITE', 'cn', '🎯 直连');
+    }
+    addGeoRule('GEOIP', 'CN', '🎯 直连');
+    config.rules.push('MATCH,🐟 漏网之鱼');
+}
+
 export function renderClashFromTemplateModel(model, options = {}) {
     const { isChinaClient = false } = options;
     const normalizedModel = normalizeUnifiedTemplateModel(model);
@@ -205,6 +238,7 @@ export function renderClashFromTemplateModel(model, options = {}) {
     if (Array.isArray(normalizedModel.extras?.chainProxy)) {
         applyMihomoChainProxy(normalizedModel, {
             enableDialerProxy: Boolean(normalizedModel.meta?.isMeta),
+            sourceOptions: options,
         });
     }
 
@@ -302,6 +336,7 @@ export function renderClashFromTemplateModel(model, options = {}) {
         },
     };
 
+    appendLegacyChainFallback(config, normalizedModel);
     let yamlStr = yaml.dump(config, {
         indent: 2,
         lineWidth: -1,

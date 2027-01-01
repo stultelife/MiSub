@@ -1457,7 +1457,10 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         isMeta: Boolean(quickRouting) || isMetaCore(userAgentHeader, url.searchParams),
         quickRouting,
         manualBatchNodes:
-            quickRouting?.chain === 'self' || quickRouting?.chain === 'marked'
+            isClashProfile &&
+            (quickRouting?.chain === 'self' ||
+                quickRouting?.chain === 'marked' ||
+                (!quickRouting && templateUrl))
                 ? targetMisubs.filter((s) => isManualBatchNode(s) || s.manualBatch?.id)
                 : [],
         customDnsOverride: config.customDnsOverride || '',

@@ -1,9 +1,12 @@
+import { isLocalProxyEndpoint } from '../../utils/node-utils.js';
+import { batchExitKeys, proxyIdentity } from './chain-sources.js';
+
 /**
  * Mihomo/Meta 链式代理（dialer-proxy）模型变换
  *
  * 背景：mihomo 已移除 relay 策略组，节点级 `dialer-proxy` 是当前唯一受支持的链式实现方式。
  * 该变换把模板中的链式声明展开为：
- * 1. 为每个节点生成一份带 `dialer-proxy` 的落地副本（副本名带前缀，避免与原始节点重名）；
+ * 1. 为符合模板筛选条件的出口生成一份带 `dialer-proxy` 的落地副本（副本名带前缀，避免与原始节点重名）；
  * 2. 落地策略组改为选择这些落地副本；
  * 3. 前置策略组保持只引用原始节点，避免 dialer-proxy 环路。
  *
@@ -38,9 +41,108 @@ const DYNAMIC_MEMBER_OPTION_KEYS = [
 
 function removeDynamicMemberOptions(group) {
     group.filters = [];
-    DYNAMIC_MEMBER_OPTION_KEYS.forEach((key) => {
-        delete group.options?.[key];
-    });
+    for (const key of Object.keys(group.options || {})) {
+        if (DYNAMIC_MEMBER_OPTION_KEYS.includes(key.toLowerCase())) delete group.options[key];
+    }
+}
+
+function option(group, name) {
+    return Object.entries(group.options || {}).find(([key]) => key.toLowerCase() === name)?.[1];
+}
+
+// Only INI declarations that restrict landing membership opt in. Existing
+// all-node chains and raw YAML declarations keep their original behavior.
+export function hasLandingFilter(group) {
+    const include = option(group, 'filter');
+    return Boolean(
+        (include && include !== '.*') ||
+        option(group, 'exclude-filter') ||
+        group.filters?.some((filter) => filter !== '.*')
+    );
+}
+
+function matchesGroup(group) {
+    try {
+        const include = option(group, 'filter');
+        const exclude = option(group, 'exclude-filter');
+        const accept = include && new RegExp(include, 'i');
+        const reject = exclude && new RegExp(exclude, 'i');
+        return (name) => (!accept || accept.test(name)) && (!reject || !reject.test(name));
+    } catch {
+        // An invalid restriction must not broaden the set of usable exits.
+        return () => false;
+    }
+}
+
+function selectLandings(proxies, group, prefix, options) {
+    const matches = matchesGroup(group);
+    // custom_proxy_group filters were resolved against original names by
+    // the template processor. Proxy Group options target the generated copies.
+    const resolved = group.filters.length ? new Set(group.members) : null;
+    const eligible = proxies.filter(
+        (proxy) =>
+            !proxy['dialer-proxy'] &&
+            !isLocalProxyEndpoint(proxy) &&
+            (!resolved || resolved.has(proxy.name || proxy.tag))
+    );
+    const selected = eligible.filter((proxy) => matches(prefix + (proxy.name || proxy.tag)));
+    // The old marked-exit preset predates manual batches. Prefer explicitly
+    // marked exits; only this exact preset may fall back to self-hosted nodes.
+    if (
+        selected.length ||
+        resolved ||
+        option(group, 'filter') ||
+        prefix !== '经中继｜' ||
+        option(group, 'exclude-filter') !== '^(?!经中继｜.*落地).*$'
+    )
+        return selected;
+    const marked = batchExitKeys(options.manualBatchNodes, options, 'marked');
+    const byMarker = eligible.filter((proxy) => marked.has(proxyIdentity(proxy)));
+    if (byMarker.length) return byMarker;
+    const self = batchExitKeys(options.manualBatchNodes, options, 'self');
+    return eligible.filter(
+        (proxy) =>
+            /(?:^|[^\p{L}\p{N}])自建(?![\p{L}\p{N}])/u.test(proxy.name || proxy.tag) ||
+            (self.size && self.has(proxyIdentity(proxy)))
+    );
+}
+
+// Follow nested region selectors. Filtering just the first hop is insufficient
+// when its first choice is a group containing the same endpoint as the exit.
+function isolateEntries(model, entry, landingNames, proxies, exits) {
+    const exitKeys = new Set(exits.map(proxyIdentity));
+    const usable = new Set(
+        proxies
+            .filter(
+                (proxy) =>
+                    !proxy['dialer-proxy'] &&
+                    !isLocalProxyEndpoint(proxy) &&
+                    !exitKeys.has(proxyIdentity(proxy))
+            )
+            .map((proxy) => proxy.name || proxy.tag)
+    );
+    const groups = new Map(model.groups.map((group) => [group.name, group]));
+    const resolved = new Map();
+    function visit(group) {
+        if (resolved.has(group)) return resolved.get(group);
+        resolved.set(group, false);
+        const matches = matchesGroup(group);
+        const includeAll = ['include-all', 'include-all-proxies'].some(
+            (key) => String(option(group, key)).toLowerCase() === 'true'
+        );
+        const candidates = includeAll ? [...new Set([...group.members, ...usable])] : group.members;
+        const members = candidates.filter((name) => {
+            if (landingNames.has(name) || !matches(name)) return false;
+            const child = groups.get(name);
+            return child ? visit(child) : usable.has(name);
+        });
+        if (!members.length) return false;
+        group.members = members;
+        removeDynamicMemberOptions(group);
+        resolved.set(group, true);
+        return true;
+    }
+    return visit(entry);
 }
 
 /**
@@ -51,7 +153,10 @@ function removeDynamicMemberOptions(group) {
  * @param {boolean} options.enableDialerProxy - 是否生成 Mihomo 专属 dialer-proxy 副本
  * @returns {Object} 处理后的模型
  */
-export function applyMihomoChainProxy(model, { enableDialerProxy = true } = {}) {
+export function applyMihomoChainProxy(
+    model,
+    { enableDialerProxy = true, sourceOptions = {} } = {}
+) {
     const chainConfigs = model?.extras?.chainProxy;
     if (!Array.isArray(chainConfigs) || chainConfigs.length === 0) return model;
     if (!Array.isArray(model.proxies) || !Array.isArray(model.groups)) return model;
@@ -105,7 +210,16 @@ export function applyMihomoChainProxy(model, { enableDialerProxy = true } = {}) 
             return;
         }
 
-        const copies = namedBaseProxies.map((proxy) => {
+        let exits = namedBaseProxies;
+        if (model.meta?.source === 'ini' && hasLandingFilter(landingGroup)) {
+            exits = selectLandings(namedBaseProxies, landingGroup, prefix, sourceOptions);
+            if (!isolateEntries(model, entryGroup, landingNames, namedBaseProxies, exits)) {
+                entryGroup.members = ['REJECT'];
+                exits = [];
+            }
+        }
+
+        const copies = exits.map((proxy) => {
             const baseName = proxy.name || proxy.tag;
             let name = `${prefix}${baseName}`;
             let suffix = 2;
@@ -120,7 +234,7 @@ export function applyMihomoChainProxy(model, { enableDialerProxy = true } = {}) 
         model.proxies.push(...copies);
 
         landingGroup.type = 'select';
-        landingGroup.members = copies.map((proxy) => proxy.name);
+        landingGroup.members = copies.length ? copies.map((proxy) => proxy.name) : ['REJECT'];
         // 成员已物化，移除动态筛选，避免客户端再次纳入其它节点或提供商节点。
         removeDynamicMemberOptions(landingGroup);
 

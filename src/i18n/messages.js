@@ -1321,6 +1321,9 @@ export const messages = {
             ruleTemplateDescription: '描述',
             ruleTemplateDescriptionPlaceholder: '用于说明模板用途，可选',
             ruleTemplateContent: 'INI 模板内容',
+            ruleTemplateRulesReady: '共 {count} 条规则，已包含兜底规则。',
+            ruleTemplateMissingFinal:
+                '共 {count} 条规则，缺少 FINAL 或 MATCH。请检查是否已粘贴完整模板，未匹配的流量可能不会走代理。',
             ruleTemplateEnabled: '启用此模板',
             ruleTemplateDefaultName: '自定义规则模板',
             ruleTemplateCopySuffix: '副本',
@@ -3382,6 +3385,9 @@ export const messages = {
             ruleTemplateDescription: 'Description',
             ruleTemplateDescriptionPlaceholder: 'Optional template purpose description',
             ruleTemplateContent: 'INI template content',
+            ruleTemplateRulesReady: '{count} rules including a catch-all.',
+            ruleTemplateMissingFinal:
+                '{count} rules without FINAL or MATCH. Check that you pasted the entire template. Unmatched traffic may bypass the proxy.',
             ruleTemplateEnabled: 'Enable this template',
             ruleTemplateDefaultName: 'Custom rule template',
             ruleTemplateCopySuffix: 'copy',

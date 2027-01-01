@@ -125,6 +125,67 @@ describe('dynamic profile membership', () => {
         const result = await handleSingleSubscriptionMode(null, env, 'second', 'test');
         expect(result.nodes[0].name).toBe('Sample Edge 03');
     });
+    it.each(['FlClash/0.8', 'Clash-Verge/2.0'])(
+        'resolves renamed exits in an INI subscription for %s',
+        async (agent) => {
+            const template = [
+                '[Proxy Group]',
+                'Exit = select, REJECT, Exclude-Filter=^(?!经中继｜.*落地).*$, empty-fallback=REJECT',
+                'Relay = select, Region, REJECT, Exclude-Filter=^REJECT$',
+                '[custom]',
+                'custom_chain_proxy=Exit`Relay`经中继｜',
+                'custom_proxy_group=Region`select`.*',
+                '[Rule]',
+                'MATCH,Exit',
+            ].join('\n');
+            const entry = {
+                ...member('entry'),
+                group: 'Transit',
+                manualBatch: undefined,
+                name: 'JP',
+            };
+            const env = environment(
+                [
+                    {
+                        ...profile,
+                        manualNodes: ['entry'],
+                        transformConfigMode: 'custom_template',
+                        transformConfig: 'custom:local',
+                        subconverter: { engineMode: 'builtin' },
+                    },
+                ],
+                [entry, member('first'), other]
+            );
+            await env.MISUB_KV.put(
+                'misub_rule_templates_v1',
+                JSON.stringify([{ id: 'local', name: 'Test', type: 'ini', content: template }])
+            );
+            const request = new Request('https://demo.example/profiles/sample?clash', {
+                headers: { 'User-Agent': agent },
+            });
+            const network = vi.fn();
+            vi.stubGlobal('fetch', network);
+            const response = await handleMisubRequest({ request, env, waitUntil: () => {} });
+            expect(response.status).toBe(200);
+            const config = yaml.load(await response.text());
+            expect(config.proxies).toHaveLength(3);
+            expect(config.proxies.find((p) => p['dialer-proxy'])).toMatchObject({
+                name: '经中继｜Sample Edge 02',
+                server: 'first.example',
+                'dialer-proxy': 'Relay',
+            });
+            const groups = Object.fromEntries(
+                config['proxy-groups'].map((g) => [g.name, g.proxies])
+            );
+            expect(groups.Exit).toEqual(['经中继｜Sample Edge 02']);
+            expect(groups.Region).toEqual([
+                config.proxies.find((p) => p.server === 'entry.example').name,
+            ]);
+            expect(config.rules).toEqual(['MATCH,Exit']);
+            expect(network).not.toHaveBeenCalled();
+        }
+    );
+
     it('keeps explicit batch labels in direct and nested chains with global flags enabled', async () => {
         const route = { enabled: true, chain: 'self', mode: 'basic' };
         const parent = {

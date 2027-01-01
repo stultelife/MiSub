@@ -288,7 +288,11 @@ export class ProcessorService {
 
                 switch (targetFormat) {
                     case 'clash':
-                        finalContent = renderClashFromIniTemplate(templateText, renderParams);
+                        finalContent = renderClashFromIniTemplate(templateText, {
+                            ...renderParams,
+                            manualBatchNodes: builtinOptions.manualBatchNodes,
+                            addFlagEmoji: builtinOptions.addFlagEmoji,
+                        });
                         contentType = 'application/x-yaml; charset=utf-8';
                         break;
                     case 'singbox':
