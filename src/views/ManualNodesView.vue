@@ -6,6 +6,7 @@
     import { useToastStore } from '../stores/toast.js';
     import { extractNodeName } from '../lib/utils.js';
     import ManualNodePanel from '../components/nodes/ManualNodePanel.vue';
+    import ManualBatchPanel from '../components/nodes/ManualBatchPanel.vue';
     import Modal from '../components/forms/Modal.vue';
     import ManualNodeEditModal from '../components/modals/ManualNodeEditModal.vue';
     import ManualNodeDedupModal from '../components/modals/ManualNodeDedupModal.vue';
@@ -56,6 +57,8 @@
         applyDedupPlan,
         reorderManualNodes,
         manualNodeGroups,
+        saveManualBatch,
+        setManualBatchEnabled,
         renameGroup,
         deleteGroup,
         reorderGroups,
@@ -84,6 +87,11 @@
         handleUrlInput: handleNodeUrlInput,
         handleSave: handleSaveNode,
     } = useNodeForms({ addNode, updateNode });
+
+    function appendToBatch(group) {
+        handleAddNode();
+        editingNode.value.group = group;
+    }
 
     // Actions
     const setViewMode = (mode) => {
@@ -226,7 +234,21 @@
             @ping="pingNodeId"
             @ping-all="pingAllNodes"
             @sort-by-latency="handleSortByLatency"
-        />
+        >
+            <template #batches>
+                <ManualBatchPanel
+                    v-if="manualNodes.length"
+                    :nodes="manualNodes"
+                    :groups="manualNodeGroups"
+                    :active-group="activeGroupFilter"
+                    :settings="dataStore.settings"
+                    :save-batch="saveManualBatch"
+                    @enable="setManualBatchEnabled"
+                    @append="appendToBatch"
+                    @filter="setGroupFilter"
+                />
+            </template>
+        </ManualNodePanel>
 
         <ManualNodeEditModal
             v-model:show="showNodeModal"

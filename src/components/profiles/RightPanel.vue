@@ -43,11 +43,7 @@
     const singboxVersionLabel = computed(() =>
         selectedFormat.value === 'singbox-legacy' ? 'sing-box 1.12–1.13' : 'sing-box 1.14+'
     );
-    const isStableToken = (value) =>
-        typeof value === 'string' &&
-        value.trim() === value &&
-        value !== 'auto' &&
-        /^[a-zA-Z0-9-_]+$/.test(value);
+    import { isStableToken } from '../../utils/subscription-token.js';
 
     const hasProfiles = computed(() => (props.profiles || []).length > 0);
     const mainTokenReady = computed(() => isStableToken(props.config?.mytoken));

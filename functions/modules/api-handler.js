@@ -3,6 +3,7 @@
  * 处理各种API请求
  */
 
+import { resolveManualIds } from '../utils/manual-batch.js';
 import { StorageFactory, SettingsCache, STORAGE_TYPES } from '../storage-adapter.js';
 import {
     getCookieSecret,
@@ -1086,18 +1087,26 @@ export async function handlePublicProfilesRequest(env) {
         };
 
         // 过滤出公开且启用的订阅组
-        const publicProfiles = profiles
+        const visibleProfiles = profiles
             .map(normalizeProfile)
-            .filter((p) => p.isPublic && p.enabled)
-            .map((p) => ({
-                id: p.id,
-                name: p.name,
-                description: p.description || '',
-                customId: p.customId,
-                updatedAt: p.updatedAt,
-                subscriptionCount: (p.subscriptions || []).length,
-                manualNodeCount: (p.manualNodes || []).length,
-            }));
+            .filter((p) => p.isPublic && p.enabled);
+        // One shared read for all public batch counts. Keep private batch IDs
+        // and member records out of the public response.
+        const needsBatches = visibleProfiles.some((profile) => profile.manualBatchIds?.length);
+        const allItems = !needsBatches
+            ? []
+            : typeof storageAdapter.getAllSubscriptions === 'function'
+              ? await storageAdapter.getAllSubscriptions()
+              : (await storageAdapter.get(KV_KEY_SUBS)) || [];
+        const publicProfiles = visibleProfiles.map((p) => ({
+            id: p.id,
+            name: p.name,
+            description: p.description || '',
+            customId: p.customId,
+            updatedAt: p.updatedAt,
+            subscriptionCount: (p.subscriptions || []).length,
+            manualNodeCount: resolveManualIds(p, allItems).length,
+        }));
 
         // Custom Page Config
         // iframe 相关字段与默认设置保持一致：渲染器靠它们决定嵌入地址与排版，

@@ -1,4 +1,5 @@
 import { StorageFactory } from '../../storage-adapter.js';
+import { hasManualNaming, isManualBatchNode, resolveManualIds } from '../../utils/manual-batch.js';
 import {
     migrateConfigSettings,
     formatBytes,
@@ -624,21 +625,10 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
             } else {
                 subName = profile.name;
                 targetMisubs = [];
-                const relatedIds = [
-                    ...(Array.isArray(profile.subscriptions)
-                        ? profile.subscriptions.map((item) =>
-                              typeof item === 'object' ? item.id : item
-                          )
-                        : []),
-                    ...(Array.isArray(profile.manualNodes) ? profile.manualNodes : []),
-                ].filter(Boolean);
-                const relatedSubs =
-                    typeof storageAdapter.getSubscriptionsByIds === 'function'
-                        ? await storageAdapter.getSubscriptionsByIds(
-                              Array.from(new Set(relatedIds))
-                          )
-                        : allMisubs;
-                const misubMap = new Map(relatedSubs.map((item) => [item.id, item]));
+                // Resolve membership and data from the same read. Fetching by ID a
+                // second time would miss new batch members or mix two versions.
+                const profileNodeIds = resolveManualIds(profile, allMisubs);
+                const misubMap = new Map(allMisubs.map((item) => [item.id, item]));
 
                 // 1. Add subscriptions in order defined by profile
                 const profileSubIds = profile.subscriptions || [];
@@ -663,19 +653,12 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
                 }
 
                 // 2. Add manual nodes in order defined by profile
-                const profileNodeIds = profile.manualNodes || [];
-                if (Array.isArray(profileNodeIds)) {
-                    profileNodeIds.forEach((id) => {
-                        const node = misubMap.get(id);
-                        if (
-                            node &&
-                            node.enabled &&
-                            typeof node.url === 'string' &&
-                            (!node.url.startsWith('http') || node.isManualNode)
-                        ) {
-                            targetMisubs.push(node);
-                        }
-                    });
+                const included = new Set(targetMisubs.map((item) => item.id));
+                for (const id of profileNodeIds) {
+                    const node = misubMap.get(id);
+                    if (!node?.enabled || included.has(id) || !isManualBatchNode(node)) continue;
+                    // Older HTTP proxy entries predate the isManualNode flag.
+                    targetMisubs.push(node.isManualNode ? node : { ...node, isManualNode: true });
                 }
 
                 // 3. Add sub-profiles in order defined by profile (嵌套组合订阅)
@@ -708,6 +691,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
                                         url: node.url,
                                         group: subResult.profileName || '组合订阅',
                                         isFromSubProfile: true,
+                                        ...(node.batchSource && { manualBatch: node.batchSource }),
                                         enabled: true,
                                     });
                                 });
@@ -764,6 +748,11 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         initEngineFlags(null);
     }
 
+    // generateCombinedNodeList already applies the flag preference to other
+    // sources. A second pass in the renderer would overwrite exact batch names.
+    const rendererEmoji = targetMisubs.some(hasManualNaming)
+        ? false
+        : resolveAddFlagEmoji(currentProfile, config);
     const quickRouting =
         isClashProfile && !isProfileExpired && currentProfile?.quickRouting?.enabled === true
             ? currentProfile.quickRouting
@@ -861,10 +850,23 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
     // === 缓存机制：快速响应客户端请求 ===
     // exclude / rename / emoji 等请求级参数会改变生成结果：带参数的请求使用独立的缓存键，
     // 否则处理后的节点会被写进共享缓存，串到随后不带参数的请求上。
+    // A batch can change while its profile ID stays fixed. Isolate membership
+    // and naming changes from stale aggregate-cache fallbacks. D1 bypasses it.
+    const hasBatch =
+        currentProfile?.manualBatchIds?.length || targetMisubs.some((s) => s.manualBatch);
+    const batches =
+        hasBatch && !isNodePersistenceEnabled(env, config)
+            ? JSON.stringify([
+                  currentProfile?.manualBatchIds,
+                  targetMisubs
+                      .filter(isManualBatchNode)
+                      .map((node) => [node.id, node.name, node.group, node.manualBatch]),
+              ])
+            : null;
     const cacheKey = generateRequestVariantCacheKey(
         currentProfile ? 'profile' : 'token',
         currentProfile ? currentProfile.id : token,
-        { include: urlInclude, exclude: urlExclude, rename: urlRename, emoji: urlEmoji }
+        { include: urlInclude, exclude: urlExclude, rename: urlRename, emoji: urlEmoji, batches }
     );
 
     // 检查是否强制刷新（通过 URL 参数）
@@ -1235,7 +1237,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
                     }),
                     // 透传 emoji 开关到内置生成器（url-to-clash.js 读 options.addFlagEmoji）。
                     // 漏传时 `undefined !== false` 恒为 true，导致无条件加国旗。
-                    addFlagEmoji: resolveAddFlagEmoji(currentProfile, config),
+                    addFlagEmoji: rendererEmoji,
                     fileName: subName,
                     managedConfigUrl: buildManagedConfigUrl(request.url),
                     interval: config.UpdateInterval || 86400,
@@ -1443,7 +1445,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         }),
         // 透传 emoji 开关到内置生成器（url-to-clash.js 读 options.addFlagEmoji）。
         // 漏传时 `undefined !== false` 恒为 true，导致无条件加国旗。
-        addFlagEmoji: resolveAddFlagEmoji(currentProfile, config),
+        addFlagEmoji: rendererEmoji,
         fileName: subName,
         managedConfigUrl: '',
         interval: config.UpdateInterval || 86400,
@@ -1454,6 +1456,10 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         regionOverrides: Array.isArray(config.regionOverrides) ? config.regionOverrides : [],
         isMeta: Boolean(quickRouting) || isMetaCore(userAgentHeader, url.searchParams),
         quickRouting,
+        manualBatchNodes:
+            quickRouting?.chain === 'self' || quickRouting?.chain === 'marked'
+                ? targetMisubs.filter((s) => isManualBatchNode(s) || s.manualBatch?.id)
+                : [],
         customDnsOverride: config.customDnsOverride || '',
         dnsMode:
             url.searchParams.get('dns-mode') ||

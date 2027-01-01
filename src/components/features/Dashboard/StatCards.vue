@@ -21,6 +21,7 @@
             type: Number,
             default: 0,
         },
+        manualCount: { type: Number, default: 0 },
         totalNodesCount: {
             type: Number,
             default: 0,
@@ -286,9 +287,14 @@
                 "
             >
                 {{
-                    hasNodeWarning
-                        ? t('dashboard.needsRefreshNodes')
-                        : t('dashboard.fromSources', { count: subscriptionsCount })
+                    manualCount > 0
+                        ? t('dashboard.nodeBreakdown', {
+                              source: totalNodesCount - manualCount,
+                              manual: manualCount,
+                          })
+                        : hasNodeWarning
+                          ? t('dashboard.needsRefreshNodes')
+                          : t('dashboard.fromSources', { count: subscriptionsCount })
                 }}
             </p>
         </button>

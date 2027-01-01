@@ -606,6 +606,7 @@
                     "
                 />
                 <ProfilePanel
+                    :manual-nodes="manualNodes"
                     :profiles="profiles"
                     :compact="true"
                     :is-sorting="isSortingProfiles"

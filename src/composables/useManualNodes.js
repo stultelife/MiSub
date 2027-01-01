@@ -1,5 +1,13 @@
 // FILE: src/composables/useManualNodes.js
-import { createSourceNamer } from '../../functions/utils/source-naming.js';
+import {
+    createManualNamer,
+    getManualBatchId,
+    normalizeBatchRules,
+    isValidManualGroup,
+    uniqueManualGroup,
+} from '../../functions/utils/manual-batch.js';
+import { generateId } from '../utils/id.js';
+import { buildAutoGroupName } from '../utils/auto-group-name.js';
 import { ref, computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDataStore } from '../stores/useDataStore.js';
@@ -12,6 +20,7 @@ import { readRawPreference, writeRawPreference } from '../utils/local-preference
 import { buildDedupPlan as buildDedupPlanCore } from './manual-nodes/dedup.js';
 import { buildAutoSortedSubscriptions } from './manual-nodes/sorting.js';
 import {
+    DEFAULT_GROUP_KEY,
     collectManualNodeGroups,
     buildGroupedManualNodes,
     normalizeManualNodeGroupName,
@@ -46,14 +55,8 @@ export function useManualNodes(markDirty) {
     const displayManualNodes = computed(() => {
         // Keep the stored labels intact when a user disables naming or moves
         // a batch to a different group. Number before search and pagination.
-        const config = settingsStore.config;
-        const rename = createSourceNamer(config);
-        return config.autoRenameBySource
-            ? manualNodes.value.map((node) => ({
-                  ...node,
-                  name: rename(node.name, node.group, true),
-              }))
-            : manualNodes.value;
+        const rename = createManualNamer(settingsStore.config);
+        return manualNodes.value.map((node) => ({ ...node, name: rename(node) }));
     });
 
     const filteredManualNodes = computed(() => {
@@ -91,32 +94,84 @@ export function useManualNodes(markDirty) {
         manualNodesCurrentPage.value = 1; // Reset to page 1
     }
 
-    function batchUpdateGroup(nodeIds, groupName) {
-        if (!nodeIds || nodeIds.length === 0) return;
-        const normalizedGroupName = normalizeManualNodeGroupName(groupName);
-        const idsSet = new Set(nodeIds);
-        const updates = manualNodes.value
-            .filter((n) => idsSet.has(n.id))
-            .map((n) => {
-                // Only update if changed after normalization
-                if (normalizeManualNodeGroupName(n.group) === normalizedGroupName) return null;
-                return { id: n.id, updates: { ...n, group: normalizedGroupName } };
-            })
-            .filter((u) => u);
+    const groupOf = (node) => normalizeManualNodeGroupName(node.group);
+    const membersOf = (group) => manualNodes.value.filter((node) => groupOf(node) === group);
 
-        if (updates.length > 0) {
-            updates.forEach(({ id, updates }) => {
-                dataStore.updateSubscription(id, updates);
-            });
-            markDirty();
+    // Keep the metadata with the nodes so KV and D1 use the same snapshot.
+    // Never accept a client-supplied ID when starting a new batch.
+    function descriptor(members, fields = {}) {
+        const first = members[0];
+        return {
+            id: first ? getManualBatchId(first) : generateId('batch'),
+            ...normalizeBatchRules(first ? first.manualBatch : fields),
+        };
+    }
+
+    function patchNodes(ids, patch) {
+        dataStore.overwriteSubscriptions(
+            allSubscriptions.value.map((node) => (ids.has(node.id) ? { ...node, ...patch } : node))
+        );
+        markDirty();
+    }
+
+    function saveManualBatch(oldGroup, newGroup, fields) {
+        const from = normalizeManualNodeGroupName(oldGroup);
+        const group = normalizeManualNodeGroupName(newGroup);
+        const members = membersOf(from);
+        if (
+            !members.length ||
+            (from !== group && (!isValidManualGroup(group) || membersOf(group).length))
+        )
+            return false;
+        const manualBatch = { id: getManualBatchId(members[0]), ...normalizeBatchRules(fields) };
+        patchNodes(new Set(members.map((n) => n.id)), { group, manualBatch });
+        if (from !== group) {
+            const order = settingsStore.config.manualNodeGroupOrder || [];
+            if (order.includes(from))
+                settingsStore.updateConfig({
+                    manualNodeGroupOrder: order.map((g) => (g === from ? group : g)),
+                });
+            if (activeGroupFilter.value === (from || DEFAULT_GROUP_KEY)) setGroupFilter(group);
+        }
+        return true;
+    }
+
+    function setManualBatchEnabled(group, enabled) {
+        const members = membersOf(group);
+        if (members.length)
+            patchNodes(new Set(members.map((n) => n.id)), { enabled: Boolean(enabled) });
+    }
+
+    function moveNodes(nodeIds, group) {
+        const selected = new Set(nodeIds);
+        const moving = manualNodes.value.filter(
+            (node) => selected.has(node.id) && groupOf(node) !== group
+        );
+        if (moving.length) {
+            const target = membersOf(group);
+            const patch = { group, manualBatch: descriptor(target) };
+            if (target.length && target.every((n) => n.enabled === false)) patch.enabled = false;
+            patchNodes(new Set(moving.map((n) => n.id)), patch);
+        }
+        return moving.length;
+    }
+
+    function batchUpdateGroup(nodeIds, groupName) {
+        if (!nodeIds?.length) return;
+        const group = normalizeManualNodeGroupName(groupName);
+        if (group && !isValidManualGroup(group)) {
+            showToast(t('manualBatches.invalidName'), 'error');
+            return;
+        }
+        const count = moveNodes(nodeIds, group);
+        if (count)
             showToast(
                 t('manualNodes.movedToGroup', {
-                    count: updates.length,
-                    group: normalizedGroupName || t('manualNodes.defaultGroup'),
+                    count,
+                    group: group || t('manualNodes.defaultGroup'),
                 }),
                 'success'
             );
-        }
     }
 
     function batchDeleteNodes(nodeIds) {
@@ -139,26 +194,25 @@ export function useManualNodes(markDirty) {
     }
 
     function addNode(node) {
-        const normalizedNode = {
-            ...node,
-            isManualNode: true,
-            group: normalizeManualNodeGroupName(node.group),
-        };
-        if (!normalizedNode.name) {
-            normalizedNode.name = extractNodeName(normalizedNode.url);
-        }
-        // Add to shared store
-        dataStore.addSubscription(normalizedNode);
-        manualNodesCurrentPage.value = 1;
-        markDirty();
+        addNodesFromBulk([{ ...node, name: node.name || extractNodeName(node.url) }], node.group);
     }
 
     function updateNode(updatedNode) {
-        const normalizedNode = {
-            ...updatedNode,
-            group: normalizeManualNodeGroupName(updatedNode.group),
-        };
-        // Update in shared store
+        const previous = manualNodes.value.find((n) => n.id === updatedNode.id);
+        if (!previous) return;
+        const normalizedNode = { ...updatedNode, group: groupOf(updatedNode) };
+        if (groupOf(previous) !== normalizedNode.group) {
+            if (normalizedNode.group && !isValidManualGroup(normalizedNode.group)) {
+                showToast(t('manualBatches.invalidName'), 'error');
+                return;
+            }
+            const target = membersOf(normalizedNode.group);
+            normalizedNode.manualBatch = descriptor(target);
+            if (target.length && target.every((n) => n.enabled === false))
+                normalizedNode.enabled = false;
+        } else {
+            normalizedNode.manualBatch = previous.manualBatch;
+        }
         dataStore.updateSubscription(normalizedNode.id, normalizedNode);
         markDirty();
     }
@@ -193,13 +247,36 @@ export function useManualNodes(markDirty) {
     }
 
     function addNodesFromBulk(nodes, groupName = '') {
-        const normalizedGroupName = normalizeManualNodeGroupName(groupName);
-        // Reverse insert so they appear in correct order when unshifted
-        for (let i = nodes.length - 1; i >= 0; i--) {
-            const node = { ...nodes[i] };
-            node.group = normalizeManualNodeGroupName(normalizedGroupName || node.group);
-            dataStore.addSubscription(node);
+        if (!nodes?.length) return;
+        const group =
+            normalizeManualNodeGroupName(groupName) ||
+            groupOf(nodes[0]) ||
+            uniqueManualGroup(buildAutoGroupName(), manualNodeGroups.value);
+        if (!isValidManualGroup(group)) {
+            showToast(t('manualBatches.invalidName'), 'error');
+            return;
         }
+        const members = membersOf(group);
+        const manualBatch = descriptor(members, nodes[0].manualBatch);
+        const disabled = members.length && members.every((n) => n.enabled === false);
+        const entries = nodes.map((node) => ({
+            ...node,
+            group,
+            manualBatch,
+            isManualNode: true,
+            enabled: disabled ? false : node.enabled !== false,
+        }));
+        // Append after the last member, preserving the numbering and order
+        // of both existing nodes and newly pasted lines.
+        const items = [...allSubscriptions.value];
+        const last = members.at(-1);
+        const offset = last ? items.findIndex((n) => n.id === last.id) + 1 : 0;
+        dataStore.overwriteSubscriptions([
+            ...items.slice(0, offset),
+            ...entries,
+            ...items.slice(offset),
+        ]);
+        manualNodesCurrentPage.value = 1;
         markDirty();
     }
 
@@ -212,6 +289,7 @@ export function useManualNodes(markDirty) {
         }
 
         plan.removeNodes.forEach((node) => dataStore.removeSubscription(node.id));
+        dataStore.removeManualNodeFromProfiles(plan.removeNodes.map((node) => node.id));
         showToast(
             t('manualNodes.removedDuplicates', { count: plan.removeNodes.length }),
             'success'
@@ -309,7 +387,7 @@ export function useManualNodes(markDirty) {
 
         // 1. Get all Subscriptions (to preserve them)
         const currentSubscriptions = (allSubscriptions.value || []).filter(
-            (item) => item.url && /^https?:\/\//.test(item.url)
+            (item) => !isManualNodeEntry(item)
         );
 
         // 2. Combine Existing Subscriptions + New Ordered Manual Nodes
@@ -333,42 +411,20 @@ export function useManualNodes(markDirty) {
     });
 
     function renameGroup(oldName, newName) {
-        const normalizedOldName = normalizeManualNodeGroupName(oldName);
-        const normalizedNewName = normalizeManualNodeGroupName(newName);
-        if (!normalizedOldName || !normalizedNewName || normalizedOldName === normalizedNewName)
-            return;
-
-        const nodesInGroup = manualNodes.value.filter(
-            (n) => normalizeManualNodeGroupName(n.group) === normalizedOldName
-        );
-        nodesInGroup.forEach((node) => {
-            dataStore.updateSubscription(node.id, { ...node, group: normalizedNewName });
-        });
-
-        // 同步更新自定义分组顺序
-        const customOrder = settingsStore.config.manualNodeGroupOrder || [];
-        const index = customOrder.indexOf(normalizedOldName);
-        if (index !== -1) {
-            const newOrder = [...customOrder];
-            newOrder[index] = normalizedNewName;
-            settingsStore.updateConfig({ manualNodeGroupOrder: newOrder });
-        }
-
-        markDirty();
+        const from = normalizeManualNodeGroupName(oldName);
+        const to = normalizeManualNodeGroupName(newName);
+        if (!from || !to || from === to) return;
+        const first = membersOf(from)[0];
+        if (first) saveManualBatch(from, to, first.manualBatch);
     }
 
     function deleteGroup(groupName) {
         const normalizedGroupName = normalizeManualNodeGroupName(groupName);
         if (!normalizedGroupName) return;
-        // Ungroup nodes (move to default)
-        const nodesInGroup = manualNodes.value.filter(
-            (n) => normalizeManualNodeGroupName(n.group) === normalizedGroupName
+        moveNodes(
+            membersOf(normalizedGroupName).map((n) => n.id),
+            ''
         );
-        nodesInGroup.forEach((node) => {
-            // Creating a copy logic is safe here as updateSubscription handles it
-            const { group, ...rest } = node;
-            dataStore.updateSubscription(node.id, { ...rest, group: '' }); // Set to empty string or remove property
-        });
 
         // 从自定义分组顺序中移除
         const customOrder = settingsStore.config.manualNodeGroupOrder || [];
@@ -470,6 +526,8 @@ export function useManualNodes(markDirty) {
         buildDedupPlan,
         applyDedupPlan,
         reorderManualNodes, // Added
+        saveManualBatch,
+        setManualBatchEnabled,
         renameGroup,
         deleteGroup,
         reorderGroups, // New: 调整分组顺序

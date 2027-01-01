@@ -1,3 +1,4 @@
+import { isManualBatchNode, resolveManualIds } from '../utils/manual-batch.js';
 import {
     buildListMeta,
     createExternalError,
@@ -97,9 +98,9 @@ async function refreshProfileSubscriptions(storageAdapter, env, profile) {
     // 暂停自动更新的机场保留在输出里，但批量刷新时跳过，避免节点数被刷成 0
     const remoteSubscriptions = filterAutoUpdateSubscriptions(allRemoteSubscriptions);
     const pausedSubscriptions = allRemoteSubscriptions.filter(isAutoUpdatePaused);
-    const manualNodes = (Array.isArray(profile.manualNodes) ? profile.manualNodes : [])
+    const manualNodes = resolveManualIds(profile, allSubscriptions)
         .map((id) => byId.get(id))
-        .filter((item) => item && isManualNode(item));
+        .filter(isManualBatchNode);
 
     const results = [];
     for (const current of remoteSubscriptions) {

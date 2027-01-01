@@ -1,3 +1,4 @@
+import { isManualBatchNode, resolveManualIds } from '../utils/manual-batch.js';
 import {
     createExternalError,
     createExternalSuccess,
@@ -5,7 +6,6 @@ import {
 } from './external-api-utils.js';
 import {
     detectNodeProtocol,
-    isManualNode,
     isRemoteSubscription,
     toExternalProfile,
 } from './external-api-mappers.js';
@@ -18,7 +18,7 @@ export async function handleExternalPreviewRequest(_request, env, profileId) {
     const allSubscriptions = await storageAdapter.getAllSubscriptions();
     const byId = new Map(allSubscriptions.map((item) => [item.id, item]));
     const subscriptionIds = Array.isArray(profile.subscriptions) ? profile.subscriptions : [];
-    const manualNodeIds = Array.isArray(profile.manualNodes) ? profile.manualNodes : [];
+    const manualNodeIds = resolveManualIds(profile, allSubscriptions);
 
     const remoteSources = subscriptionIds
         .map((id) => byId.get(id))
@@ -32,7 +32,7 @@ export async function handleExternalPreviewRequest(_request, env, profileId) {
 
     const manualSources = manualNodeIds
         .map((id) => byId.get(id))
-        .filter((item) => item && isManualNode(item))
+        .filter(isManualBatchNode)
         .map((item) => ({
             id: item.id,
             type: 'manual_node',

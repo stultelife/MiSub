@@ -35,7 +35,7 @@ function rateTag(label) {
 
 // File names and timestamps identify an import batch, not a source.
 // All these batches share the same numbering within each region.
-function isSelfHosted(group) {
+export function isSelfHosted(group) {
     return !group || /^(?:导入(?:\s|$)|默认$|未分组$|自建|落地$)/.test(group);
 }
 

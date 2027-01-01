@@ -48,9 +48,11 @@
 
     const formattedTotalRemainingTraffic = computed(() => formatBytes(trafficVal.value));
 
-    const totalNodesCount = computed(() => {
-        return (subscriptions.value || []).reduce((acc, sub) => acc + (sub.nodeCount || 0), 0);
-    });
+    const sourceNodesCount = computed(() =>
+        (subscriptions.value || []).reduce((acc, sub) => acc + (Number(sub.nodeCount) || 0), 0)
+    );
+    const manualCount = computed(() => manualNodes.value?.length || 0);
+    const totalNodesCount = computed(() => sourceNodesCount.value + manualCount.value);
 
     const subscriptionsCount = computed(() => (subscriptions.value || []).length);
     const activeProfilesCount = computed(() => (activeProfiles || []).length);
@@ -95,7 +97,7 @@
             subscriptions: subscriptions.value || [],
             profiles: profiles.value || [],
             settings: settings.value || {},
-            totalNodesCount: totalNodesCount.value,
+            totalNodesCount: sourceNodesCount.value,
         }).map((item) => resolveHealthItemCopy(item, t))
     );
 
@@ -365,6 +367,7 @@
                 :active-subscriptions-count="enabledSubscriptionsCount"
                 :subscriptions-count="subscriptionsCount"
                 :total-nodes-count="totalNodesCount"
+                :manual-count="manualCount"
                 :active-profiles-count="activeProfilesCount"
                 @navigate="handleStatNavigate"
             />

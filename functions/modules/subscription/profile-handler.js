@@ -1,4 +1,9 @@
-import { createSourceNamer } from '../../utils/source-naming.js';
+import {
+    createManualNamer,
+    hasManualNaming,
+    isManualBatchNode,
+    resolveManualIds,
+} from '../../utils/manual-batch.js';
 import { namePreviewNodes, writeSourceName } from '../../services/source-naming.js';
 import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse } from '../utils.js';
@@ -152,16 +157,25 @@ export async function handleProfileMode(
         return createJsonResponse({ error: '订阅组不存在或已禁用' }, 404);
     }
 
-    const relatedIds = [
-        ...(Array.isArray(profile.subscriptions)
-            ? profile.subscriptions.map((item) => (typeof item === 'object' ? item.id : item))
-            : []),
-        ...(Array.isArray(profile.manualNodes) ? profile.manualNodes : []),
-    ].filter(Boolean);
-    const relatedSubs =
-        typeof storageAdapter.getSubscriptionsByIds === 'function'
-            ? await storageAdapter.getSubscriptionsByIds(Array.from(new Set(relatedIds)))
-            : (await storageAdapter.get(KV_KEY_SUBS)) || [];
+    // When following a batch we cannot know its current members from the
+    // profile alone. Keep the indexed lookup for profiles with only fixed IDs.
+    const followsBatches =
+        Array.isArray(profile.manualBatchIds) && profile.manualBatchIds.length > 0;
+    let relatedSubs;
+    if (!followsBatches && typeof storageAdapter.getSubscriptionsByIds === 'function') {
+        const relatedIds = [
+            ...(Array.isArray(profile.subscriptions)
+                ? profile.subscriptions.map((item) => (typeof item === 'object' ? item.id : item))
+                : []),
+            ...(Array.isArray(profile.manualNodes) ? profile.manualNodes : []),
+        ].filter(Boolean);
+        relatedSubs = await storageAdapter.getSubscriptionsByIds(Array.from(new Set(relatedIds)));
+    } else {
+        relatedSubs =
+            typeof storageAdapter.getAllSubscriptions === 'function'
+                ? await storageAdapter.getAllSubscriptions()
+                : (await storageAdapter.get(KV_KEY_SUBS)) || [];
+    }
     const misubMap = new Map(relatedSubs.map((item) => [item.id, item]));
 
     const targetMisubs = [];
@@ -174,20 +188,12 @@ export async function handleProfileMode(
         }
     });
 
-    const targetManualNodes = [];
-    const profileNodeIds = profile.manualNodes || [];
-    if (Array.isArray(profileNodeIds)) {
-        profileNodeIds.forEach((id) => {
-            const node = misubMap.get(id);
-            if (node && node.enabled) targetManualNodes.push(node);
-        });
-    }
+    const targetManualNodes = resolveManualIds(profile, relatedSubs)
+        .map((id) => misubMap.get(id))
+        .filter((node) => node?.enabled && isManualBatchNode(node));
 
-    // An explicit port alone can also be a subscription URL.
-    const isHttpProxy = (sub) =>
-        sub.isManualNode === true || /^https?:\/\/[^/?#]+@[^/?#]+:\d+(?:[/?#]|$)/i.test(sub.url);
-    const targetSubscriptions = targetMisubs.filter((sub) => !isHttpProxy(sub));
-    const httpProxyNodes = targetMisubs.filter(isHttpProxy);
+    const targetSubscriptions = targetMisubs.filter((sub) => !isManualBatchNode(sub));
+    const httpProxyNodes = targetMisubs.filter(isManualBatchNode);
     const seenManualIds = new Set();
     const allManualNodes = [];
     for (const node of [...httpProxyNodes, ...targetManualNodes]) {
@@ -197,12 +203,12 @@ export async function handleProfileMode(
         allManualNodes.push(node);
     }
     // 处理手工节点（直接解析节点URL），并将用户自定义名称写入 URL。
-    const renameManual = createSourceNamer(settings);
+    const renameManual = createManualNamer(settings);
     const manualNodeResults = allManualNodes.map((node) => {
         const customName = typeof node.name === 'string' ? node.name.trim() : '';
         const effectiveUrl =
-            customName && settings.autoRenameBySource
-                ? writeSourceName(node.url, renameManual(customName, node.group, true))
+            hasManualNaming(node) || (customName && settings.autoRenameBySource)
+                ? writeSourceName(node.url, renameManual(node))
                 : customName
                   ? applyManualNodeName(node.url, customName)
                   : node.url;
@@ -217,6 +223,16 @@ export async function handleProfileMode(
                 {
                     ...nodeInfo,
                     url: effectiveUrl,
+                    // Only nested rendering needs provenance. Do not send
+                    // batch IDs or editing rules to preview clients.
+                    ...(depth > 0 &&
+                        node.manualBatch?.id && {
+                            batchSource: {
+                                id: 'nested',
+                                mode: hasManualNaming(node) ? 'original' : 'inherit',
+                                marked: node.group === '落地' || node.name?.includes('落地'),
+                            },
+                        }),
                     subscriptionName: node.name || '手工节点',
                     group: node.group || '',
                 },
@@ -427,6 +443,8 @@ export async function handleProfileMode(
                 });
             return {
                 ...nodeInfo,
+                ...(depth > 0 &&
+                    originalNode?.batchSource && { batchSource: originalNode.batchSource }),
                 subscriptionName:
                     originalNode?.subscriptionName || nodeInfo.subscriptionName || '未知',
             };

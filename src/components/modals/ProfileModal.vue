@@ -7,7 +7,7 @@
     import NodeSelector from './ProfileModal/NodeSelector.vue';
     import { useManualNodes } from '../../composables/useManualNodes.js';
     import { useDataStore } from '../../stores/useDataStore.js';
-    import { createSourceNamer } from '../../../functions/utils/source-naming.js';
+    import { createManualNamer } from '../../../functions/utils/manual-batch.js';
     import { useSettingsStore } from '../../stores/settings.js';
     import { useI18n } from '@/i18n/index.js';
     import { DEFAULT_GROUP_KEY } from '@/composables/manual-nodes/groups.js';
@@ -121,8 +121,14 @@
     };
 
     const selectableSubscriptions = computed(() => {
+        const manualIds = new Set((props.allManualNodes || []).map((node) => node.id));
         return (props.allSubscriptions || []).filter(
-            (sub) => sub.enabled && sub.url && /^https?:\/\//.test(sub.url)
+            (sub) =>
+                sub.enabled &&
+                !sub.isManualNode &&
+                !manualIds.has(sub.id) &&
+                sub.url &&
+                /^https?:\/\//.test(sub.url)
         );
     });
 
@@ -194,10 +200,8 @@
 
     const selectableManualNodes = computed(() => {
         const nodes = props.allManualNodes || [];
-        const config = settingsStore.config;
-        if (!config.autoRenameBySource) return nodes;
-        const rename = createSourceNamer(config);
-        return nodes.map((node) => ({ ...node, name: rename(node.name, node.group, true) }));
+        const rename = createManualNamer(settingsStore.config);
+        return nodes.map((node) => ({ ...node, name: rename(node) }));
     });
 
     const filteredManualNodes = computed(() => {
@@ -573,6 +577,7 @@
                             :selected-ids="localProfile.subProfiles || []"
                             :target-profile-id="localProfile.id || props.profile?.id || ''"
                             :all-profiles="dataStore.profiles || []"
+                            :manual-nodes="allManualNodes || []"
                             @update:search-term="subProfileSearchTerm = $event"
                             @update:selected-ids="updateSelectedIds('subProfiles', $event)"
                             @toggle-selection="toggleSelection('subProfiles', $event)"
@@ -595,6 +600,12 @@
                             :active-group-filter="activeManualNodeGroupFilter"
                             :groups="manualNodeGroups"
                             :selected-ids="localProfile.manualNodes || []"
+                            :selected-batches="
+                                Array.isArray(localProfile.manualBatchIds)
+                                    ? localProfile.manualBatchIds
+                                    : []
+                            "
+                            @update:selected-batches="updateSelectedIds('manualBatchIds', $event)"
                             @update:search-term="nodeSearchTerm = $event"
                             @update:group-filter="activeManualNodeGroupFilter = $event"
                             @update:selected-ids="updateSelectedIds('manualNodes', $event)"

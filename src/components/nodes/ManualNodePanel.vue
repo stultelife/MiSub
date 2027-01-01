@@ -54,6 +54,17 @@
     const isSelectionMode = ref(false);
     const selectedNodeIds = ref(new Set());
 
+    const scopedNodes = computed(() => {
+        if (!props.activeGroupFilter) return props.manualNodes;
+        const group =
+            props.activeGroupFilter === DEFAULT_GROUP_KEY
+                ? ''
+                : normalizeManualNodeGroupName(props.activeGroupFilter);
+        return props.manualNodes.filter(
+            (node) => normalizeManualNodeGroupName(node.group) === group
+        );
+    });
+
     const {
         localSearchTerm,
         filteredNodes,
@@ -62,7 +73,7 @@
         totalSearchPages,
         handlePageChange,
     } = useManualNodeSearchPagination({
-        manualNodes: computed(() => props.manualNodes),
+        manualNodes: scopedNodes,
         paginatedManualNodes: computed(() => props.paginatedManualNodes || []),
         initialSearchTerm: computed(() => props.searchTerm || ''),
         onBasePageChange: (page) => emit('changePage', page),
@@ -117,23 +128,8 @@
         isSelectionMode.value = false;
     };
 
-    const sortableManualNodes = computed(() => {
-        const activeGroup = props.activeGroupFilter;
-        let nodes = filteredNodes.value;
-
-        if (activeGroup) {
-            const normalizedActiveGroup =
-                activeGroup === DEFAULT_GROUP_KEY ? '' : normalizeManualNodeGroupName(activeGroup);
-            nodes = nodes.filter(
-                (node) => normalizeManualNodeGroupName(node.group) === normalizedActiveGroup
-            );
-        }
-
-        return nodes;
-    });
-
     const draggableManualNodes = computed({
-        get: () => (props.isSorting ? [...sortableManualNodes.value] : [...props.manualNodes]),
+        get: () => (props.isSorting ? [...filteredNodes.value] : [...props.manualNodes]),
         set: (val) => emit('reorder', val),
     });
 
@@ -202,6 +198,8 @@
             @sort-by-latency="emit('sort-by-latency')"
             @manage-groups="emit('manage-groups')"
         />
+
+        <slot v-if="!isSelectionMode && !isSorting && !localSearchTerm" name="batches" />
 
         <BulkOperations
             :is-selection-mode="isSelectionMode"

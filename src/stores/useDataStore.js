@@ -1,3 +1,4 @@
+import { getManualBatchId, isManualBatchNode } from '../../functions/utils/manual-batch.js';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { useToastStore } from './toast';
@@ -649,9 +650,21 @@ export const useDataStore = defineStore('data', () => {
 
         // 收集所有当前存在的订阅和手动节点 ID
         const validIds = new Set(subscriptions.value.map((item) => item.id));
+        const validBatches = new Set(
+            subscriptions.value.filter(isManualBatchNode).map(getManualBatchId)
+        );
 
         let modified = false;
         profiles.value.forEach((profile) => {
+            if (Array.isArray(profile.manualBatchIds)) {
+                const batches = [
+                    ...new Set(profile.manualBatchIds.filter((id) => validBatches.has(id))),
+                ];
+                if (batches.length !== profile.manualBatchIds.length) {
+                    profile.manualBatchIds = batches;
+                    modified = true;
+                }
+            }
             // 1. 处理手动节点引用
             if (Array.isArray(profile.manualNodes) && profile.manualNodes.length > 0) {
                 const originalLength = profile.manualNodes.length;

@@ -1,3 +1,4 @@
+import { resolveRequestContext } from '../../functions/modules/subscription/request-context.js';
 import { mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +25,30 @@ function mountRightPanel(props, locale = 'zh-CN') {
 }
 
 describe('dashboard UI components', () => {
+    it('keeps path-safe symbols intact for main and profile links including format queries', async () => {
+        const config = { mytoken: 'demo&token+one', profileToken: 'group:demo!$&()*+,;=@' };
+        const wrapper = mountRightPanel({
+            config,
+            profiles: [{ id: 'demo', linkId: 'preview', name: 'Demo' }],
+        });
+        expect(wrapper.text()).not.toContain('生成链接还需几步');
+        expect(
+            resolveRequestContext(new URL(wrapper.get('input').element.value), config, []).token
+        ).toBe(config.mytoken);
+        await wrapper.get('select').setValue('preview');
+        await wrapper
+            .findAll('button')
+            .find((b) => b.text() === 'Clash')
+            .trigger('click');
+        const url = new URL(wrapper.get('input').element.value);
+        expect(url.search).toBe('?clash');
+        expect(resolveRequestContext(url, config, [])).toEqual({
+            token: config.profileToken,
+            profileIdentifier: 'preview',
+        });
+        wrapper.unmount();
+    });
+
     it('emits navigation intent from clickable stat cards and marks zero-node state as warning', async () => {
         const wrapper = mount(StatCards, {
             props: {
@@ -48,6 +73,8 @@ describe('dashboard UI components', () => {
             '/dashboard/subscriptions',
             { status: 'zero-nodes' },
         ]);
+        await wrapper.setProps({ totalNodesCount: 14, manualCount: 2 });
+        expect(nodeCard.text()).toContain('机场 12 个 · 手动 2 个');
     });
 
     it('shows a setup checklist in right panel when tokens or profiles are missing', () => {
