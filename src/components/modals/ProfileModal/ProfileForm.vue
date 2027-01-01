@@ -1,5 +1,6 @@
 <script setup>
     import { computed, ref, watch } from 'vue';
+    import QuickRoutingPanel from './QuickRoutingPanel.vue';
     import TransformSelector from '../../forms/TransformSelector.vue';
     import Input from '../../ui/Input.vue';
     import Switch from '../../ui/Switch.vue';
@@ -20,7 +21,9 @@
     const regenerateConfirming = ref(false);
     const nameInputRef = ref(null);
     const focusNameInput = () => nameInputRef.value?.focus();
-    defineExpose({ focusNameInput });
+    const quickRoutingPanel = ref(null);
+    const validateRouting = () => quickRoutingPanel.value?.validate() ?? true;
+    defineExpose({ focusNameInput, validateRouting });
 
     // 当前生效的订阅链接（customId > linkId > id）
     const currentLinkPreview = computed(() => {
@@ -287,6 +290,12 @@
         </div>
     </div>
 
+    <QuickRoutingPanel
+        ref="quickRoutingPanel"
+        v-model="localProfile.quickRouting"
+        :source-naming="globalSettings.autoRenameBySource === true"
+    />
+
     <!-- Advanced Settings Toggle -->
     <div class="border-t border-gray-200 dark:border-gray-700 pt-4 mt-6">
         <button
@@ -312,6 +321,12 @@
         </button>
 
         <div v-show="showAdvanced" class="mt-4 space-y-8 animate-fade-in-down">
+            <p
+                v-if="localProfile.quickRouting?.enabled"
+                class="text-xs leading-5 text-indigo-700 dark:text-indigo-300"
+            >
+                {{ t('quickRouting.priority') }}
+            </p>
             <!-- === 区块 A：渲染核心配置 (Core Logic) === -->
             <div class="space-y-4">
                 <div class="flex items-center gap-2 border-l-4 border-indigo-500 pl-3">

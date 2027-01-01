@@ -129,9 +129,10 @@
                 .split('\n')
                 .map((l) => l.trim())
                 .filter(Boolean);
+        const customName = !clash.value && lines.length === 1 ? props.editingNode.name?.trim() : '';
         return lines.map((line, index) => {
             const protocol = getProtocol(line);
-            const name = extractNodeName(line) || `${t('common.node')} ${index + 1}`;
+            const name = customName || extractNodeName(line) || `${t('common.node')} ${index + 1}`;
             return { line, protocol, name: rename(name, props.editingNode.group, true), index };
         });
     });
@@ -492,7 +493,14 @@
                     }}
                 </p>
                 <!-- 批量导入预览 -->
-                <div v-if="isMultiLine && parsedNodes.length > 0" class="space-y-2">
+                <div
+                    v-if="
+                        parsedNodes.length > 0 &&
+                        (isMultiLine ||
+                            (isNew && singleProtocol && dataStore.settings?.autoRenameBySource))
+                    "
+                    class="space-y-2"
+                >
                     <div class="flex items-center justify-between">
                         <h4
                             class="text-sm font-semibold text-gray-700 dark:text-gray-300 flex items-center gap-2"

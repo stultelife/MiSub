@@ -183,9 +183,11 @@ export async function handleProfileMode(
         });
     }
 
-    const httpProxyPattern = /^https?:\/\/[^/?#]+:\d+(?:[/?#]|$)/i;
-    const targetSubscriptions = targetMisubs.filter((sub) => !httpProxyPattern.test(sub.url));
-    const httpProxyNodes = targetMisubs.filter((sub) => httpProxyPattern.test(sub.url));
+    // An explicit port alone can also be a subscription URL.
+    const isHttpProxy = (sub) =>
+        sub.isManualNode === true || /^https?:\/\/[^/?#]+@[^/?#]+:\d+(?:[/?#]|$)/i.test(sub.url);
+    const targetSubscriptions = targetMisubs.filter((sub) => !isHttpProxy(sub));
+    const httpProxyNodes = targetMisubs.filter(isHttpProxy);
     const seenManualIds = new Set();
     const allManualNodes = [];
     for (const node of [...httpProxyNodes, ...targetManualNodes]) {

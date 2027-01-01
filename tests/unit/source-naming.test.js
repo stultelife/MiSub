@@ -73,9 +73,30 @@ describe('naming by actual source', () => {
         expect(rename('HK 家宽 落地', '示例')).toBe('HK 家宽 落地');
         expect(rename('custom', '示例')).toBe('custom');
         expect(rename('US foo', 'https://example.org/private')).toBe('US foo');
-        expect(rename('US foo', '自建', true)).toBe('US foo');
-        expect(rename('US foo', '导入 nodes', true)).toBe('US foo');
-        expect(rename('US foo', '落地', true)).toBe('落地 US foo');
+        expect(rename('US foo', '原名', true)).toBe('US foo');
+        expect(rename('US foo', '自建', true)).toBe('🇺🇸 自建 美国 foo 01');
+        expect(rename('US foo', '导入 nodes', true)).toBe('🇺🇸 自建 美国 foo 02');
+        expect(rename('US foo', '落地', true)).toBe('🇺🇸 自建 美国 foo 落地 03');
+    });
+
+    it('numbers manual batches together and preserves address families, labels and exit markers', () => {
+        const rename = createSourceNamer(config);
+        expect(rename('JP-V4', '', true)).toBe('🇯🇵 自建 日本 IPv4 01');
+        expect(rename('JP-v6', undefined, true)).toBe('🇯🇵 自建 日本 IPv6 02');
+        expect(rename('JP-CloudEdge', '导入 03-23 08:30', true)).toBe('🇯🇵 自建 日本 CloudEdge 03');
+        expect(rename('JP-Box2', '导入 demo', true)).toBe('🇯🇵 自建 日本 Box2 04');
+        expect(rename('JP 原生 家宽 V6 02', '落地', true)).toBe(
+            '🇯🇵 自建 日本 原生 家宽 IPv6 落地 05'
+        );
+        expect(rename('JP 落地 家宽', '落地', true)).toBe('🇯🇵 自建 日本 家宽 落地 06');
+        expect(rename('SGP-IPv6-02', '自建', true)).toBe('🇸🇬 自建 新加坡 IPv6 01');
+        expect(rename('unknown', '落地', true)).toBe('落地 unknown');
+        expect(rename('unknown 落地', '', true)).toBe('unknown 落地');
+        expect(rename('JP-Box2', '原名', true)).toBe('JP-Box2');
+        expect(rename('JP-Box2', '示例丙', true)).toBe('🇯🇵 示例丙 日本 01');
+        expect(createSourceNamer(config)('JP-Box2', '自建')).toBe('🇯🇵 自建 日本 01');
+        const again = createSourceNamer(config);
+        expect(again('🇯🇵 自建 日本 IPv4 01', '导入 demo', true)).toBe('🇯🇵 自建 日本 IPv4 01');
     });
 
     it('supports fragment protocols, VMess UTF-8 names and SSR remarks', () => {
@@ -147,6 +168,43 @@ describe('source naming integration', () => {
         expect(preview.nodes.map((n) => n.name).sort()).toEqual([...allNames].sort());
         expect(names(output).sort()).toEqual([...allNames].sort());
         expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('applies identical manual names in group preview and output without mutating stored labels', async () => {
+        const raw = ['SG-V4', 'SG-V6', 'SG-Transit', 'DE v4', 'DE v6'];
+        const entries = raw.map((name, i) => ({
+            id: String(i),
+            enabled: true,
+            name,
+            group: '导入 02-19 10:50',
+            url: demo(name, i, 'vless'),
+        }));
+        const expectedManual = [
+            '🇸🇬 自建 新加坡 IPv4 01',
+            '🇸🇬 自建 新加坡 IPv6 02',
+            '🇸🇬 自建 新加坡 Transit 03',
+            '🇩🇪 自建 德国 IPv4 01',
+            '🇩🇪 自建 德国 IPv6 02',
+        ];
+        vi.spyOn(StorageFactory, 'getStorageType').mockResolvedValue('d1');
+        vi.spyOn(StorageFactory, 'createAdapter').mockReturnValue({
+            get: async () => config,
+            getProfileById: async () => ({
+                id: 'p',
+                manualNodes: entries.map((n) => n.id),
+                enabled: true,
+            }),
+            getSubscriptionsByIds: async () => entries,
+            getSubscriptionById: async () => entries[0],
+        });
+        const single = await handleSingleSubscriptionMode({}, env, '0', 'test');
+        expect(single.nodes[0].name).toBe(expectedManual[0]);
+        const preview = await handleProfileMode({}, env, 'p', 'test', true);
+        const output = await generateCombinedNodeList({ env, config }, config, 'test', entries);
+        expect(preview.nodes.map((n) => n.name)).toEqual(expectedManual);
+        expect(names(output)).toEqual(expectedManual);
+        expect(entries.map((n) => n.name)).toEqual(raw);
+        expect(entries.map((n) => nameOf(n.url))).toEqual(raw);
     });
 
     it('returns names on refresh while storing reversible original labels', async () => {

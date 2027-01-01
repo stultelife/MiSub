@@ -143,6 +143,39 @@ export const messages = {
             listSearchPlaceholder: '搜索名称、备注或 ID',
             noSearchResults: '没有找到匹配的我的订阅。',
         },
+        quickRouting: {
+            title: '快捷分流',
+            hint: '一键生成应用分流和 DNS 配置，可选链式代理。',
+            active: '本组 Clash 订阅使用内置配置，关闭后恢复原方案。小火箭的节点订阅不受影响。',
+            mode: '分流规则',
+            apps: '按应用分流',
+            basic: '仅国内外分流',
+            appsHint: '国内直连，国外代理。ChatGPT、Google、Telegram 等可在客户端单独选线路。',
+            basicHint: '国内和局域网直连，其余走默认代理。',
+            dns: 'DNS',
+            smart: '智能分流',
+            inherit: '沿用全局 DNS',
+            smartHint: '国内域名用国内 DNS，海外解析跟随默认代理。',
+            inheritHint: '使用设置中已有的 DNS 覆写。',
+            chain: '链式代理',
+            off: '关闭',
+            self: '自建节点作落地',
+            marked: '仅标记为落地的节点',
+            selfHint: '名称带「自建」标签或「落地」的节点用作出口。',
+            markedHint: '仅名称含「落地」的节点用作出口。',
+            chainHint:
+                '在客户端选「中继选择」和「落地选择」。缺少任一侧时，链式出口拒绝连接，并使用智能 DNS。',
+            namingHint: '自动标出自建节点需在「设置 → 基础设置」开启「按来源自动命名」。',
+            priority:
+                '快捷分流已接管本组 Clash 的转换引擎、分流模板和 DNS。下方节点处理规则仍然生效。',
+            custom: '自定义域名（可选）',
+            customHint:
+                '每行一个域名，也可用逗号分隔。自动包含子域名，依次优先匹配拦截、直连、代理。',
+            directDomains: '直连',
+            proxyDomains: '代理',
+            rejectDomains: '拦截',
+            invalid: '请填写有效域名，不含协议、端口或路径。请检查「{domain}」。',
+        },
         profileModal: {
             builtinEngine: '内置渲染引擎',
             externalBackend: '第三方后端',
@@ -837,7 +870,7 @@ export const messages = {
             featureControlDesc: '统一管理节点更新策略、访问日志、流量节点和访问控制开关。',
             sourceNamingTitle: '按来源自动命名',
             sourceNamingDesc:
-                '按机场名称或手动分组和地区连续编号，例如 🇸🇬 示例 新加坡 01。不同协议共用编号。自建、默认导入分组保留原名，分组名为「落地」时自动补上落地标记。请停用重复的重命名脚本。',
+                '按来源和地区连续编号，不同协议共用编号。手动节点留空或使用默认导入分组时按「自建」命名，保留 IPv4、IPv6 等标签。分组填「落地」添加落地标记，填「原名」跳过重命名。',
             nodePersistenceTitle: '节点持久化（D1）',
             nodePersistenceDesc:
                 '开启后订阅组只从 D1 读取已保存的订阅节点，不再实时请求机场；关闭时每次订阅实时拉取机场。',
@@ -2109,6 +2142,41 @@ export const messages = {
             noMatchedNodes: '没有找到匹配的节点。',
             noAvailableNodes: '没有可用的手动节点',
         },
+        quickRouting: {
+            title: 'Quick routing',
+            hint: 'Set up rules, DNS and optional proxy chaining together.',
+            active: 'Use built-in routing for Clash in this profile. Switch off to restore the previous setup. Shadowrocket node subscriptions stay unchanged.',
+            mode: 'Rules',
+            apps: 'Per app',
+            basic: 'Domestic and overseas',
+            appsHint:
+                'Direct for China, proxy for overseas. Pick routes for ChatGPT, Google, Telegram and more in the client.',
+            basicHint: 'China and LAN traffic go direct. Other traffic uses the default proxy.',
+            dns: 'DNS',
+            smart: 'Split DNS',
+            inherit: 'Use global DNS',
+            smartHint: 'Domestic DNS for China, overseas queries through the default proxy.',
+            inheritHint: 'Use the DNS override from Settings.',
+            chain: 'Proxy chain',
+            off: 'Off',
+            self: 'Self-hosted exits',
+            marked: 'Tagged exits only',
+            selfHint: 'Use nodes with the self-hosted or exit label as exits.',
+            markedHint: 'Only use nodes with the exit marker.',
+            chainHint:
+                'Pick the relay and exit in the client. When either is missing, the chain rejects traffic and split DNS is used.',
+            namingHint:
+                'Turn on Rename nodes by source in Basic settings to label self-hosted nodes automatically.',
+            priority:
+                'Quick routing controls the Clash renderer, template and DNS for this profile. Node processing still applies.',
+            custom: 'Custom domains (optional)',
+            customHint:
+                'One domain per line or separate with commas. Subdomains are included. Block takes priority, then direct, then proxy.',
+            directDomains: 'Direct',
+            proxyDomains: 'Proxy',
+            rejectDomains: 'Block',
+            invalid: 'Check “{domain}”. Use a domain without a scheme, port or path.',
+        },
         profileModal: {
             builtinEngine: 'Built-in renderer',
             externalBackend: 'External backend',
@@ -2825,7 +2893,7 @@ export const messages = {
                 'Manage node update policy, logs, traffic node and access switches.',
             sourceNamingTitle: 'Rename nodes by source',
             sourceNamingDesc:
-                'Use the subscription or manual group and region, sharing numbers across protocols. Auto-created import groups and 自建 keep their labels. The 落地 group adds that tag. Disable conflicting rename scripts.',
+                'Number nodes by source and region across protocols. Ungrouped and auto-imported nodes use the self-hosted label and keep IPv4 or IPv6 tags. Use 落地 to tag exits or 原名 to preserve original names.',
             nodePersistenceTitle: 'Node persistence (D1)',
             nodePersistenceDesc:
                 'When on, profiles read saved subscription nodes from D1 instead of fetching providers. When off, every subscription request fetches the provider in real time.',
