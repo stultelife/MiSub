@@ -2,7 +2,8 @@
     import { computed, ref, watch } from 'vue';
     import Modal from '../forms/Modal.vue';
     import Input from '../ui/Input.vue';
-    import GroupSelector from '../ui/GroupSelector.vue'; // Added
+    import GroupSelector from '../ui/GroupSelector.vue';
+    import BatchNamingFields from '../nodes/BatchNamingFields.vue';
     import { useDataStore } from '../../stores/useDataStore.js';
     import { useSubscriptions } from '../../composables/useSubscriptions.js';
     import {
@@ -14,9 +15,14 @@
     import { parseSurgeConfig } from '../../utils/protocolConverter.js';
     import { IMPORT_FILE_ACCEPT, readFilesAsText } from '../../utils/importFile.js';
     import { parseClashImport } from '../../../functions/utils/clash-import.js';
-    import { createSourceNamer } from '../../../functions/utils/source-naming.js';
+    import {
+        createManualNamer,
+        isValidManualGroup,
+        uniqueManualGroup,
+    } from '../../../functions/utils/manual-batch.js';
     import { extractNodeName } from '../../lib/utils.js';
     import { buildAutoGroupName } from '../../utils/auto-group-name.js';
+    import { NODE_PROTOCOL_REGEX } from '../../constants/nodeProtocols.js';
 
     const props = defineProps({
         show: Boolean,
@@ -34,12 +40,40 @@
     const { t } = useI18n();
 
     const { addSubscriptionsFromBulk } = useSubscriptions(markDirty);
-    const { addNodesFromBulk } = useManualNodes(markDirty);
+    const { addNodesFromBulk, manualNodes, manualNodeGroups } = useManualNodes(markDirty);
+    const fields = ref({ mode: 'inherit' });
+    const autoGroup = ref('');
+    const availableGroups = computed(() => [
+        ...new Set([...props.groups, ...manualNodeGroups.value]),
+    ]);
+    const batchName = computed(
+        () =>
+            props.editingNode?.group?.trim() ||
+            uniqueManualGroup(autoGroup.value, availableGroups.value)
+    );
+    const appending = computed(
+        () => props.isNew && availableGroups.value.includes(batchName.value)
+    );
+    const priorNodes = computed(() =>
+        appending.value
+            ? manualNodes.value.filter((node) => node.group?.trim() === batchName.value)
+            : []
+    );
+    const invalidGroup = computed(() => props.isNew && !isValidManualGroup(batchName.value));
+
+    // An existing batch always uses its saved rules. Capture a new batch's
+    // rules before asynchronous conversion, independent of the current form.
+    let importingBatch;
+    const importing = ref(false);
     const { handleBulkImport } = useBulkImportLogic({
         addSubscriptionsFromBulk,
         addNodesFromBulk: (nodes, group) =>
             addNodesFromBulk(
-                nodes.map((node) => ({ ...node, isManualNode: true })),
+                nodes.map((node) => ({
+                    ...node,
+                    isManualNode: true,
+                    ...(importingBatch ? { manualBatch: { ...importingBatch } } : {}),
+                })),
                 group
             ),
     });
@@ -50,18 +84,31 @@
     const fileNameHint = ref('');
     const isReadingFile = ref(false);
 
+    watch(
+        [() => props.show, () => props.editingNode],
+        ([show]) => {
+            if (!show) return;
+            fields.value = { mode: 'inherit' };
+            fileNameHint.value = '';
+            autoGroup.value = buildAutoGroupName();
+        },
+        { immediate: true }
+    );
+
     const openFilePicker = () => {
         fileInputRef.value?.click();
     };
 
     const onFilePicked = async (event) => {
-        const files = event.target.files;
+        const files = Array.from(event.target.files || []);
         event.target.value = '';
-        if (!files || !files.length || !props.editingNode) return;
+        const draft = props.editingNode;
+        if (!files.length || !draft) return;
 
         isReadingFile.value = true;
         try {
             const { text, fileCount } = await readFilesAsText(files);
+            if (props.editingNode !== draft || !props.show) return;
             if (!text.trim()) {
                 fileNameHint.value = t('manualNodes.fileImportEmpty');
                 return;
@@ -76,7 +123,10 @@
 
             // 自动填充分组名（用文件名），用户无需手填；已有分组时不覆盖
             if (!(props.editingNode.group || '').trim()) {
-                props.editingNode.group = buildAutoGroupName({ fileName: files[0].name });
+                props.editingNode.group = uniqueManualGroup(
+                    buildAutoGroupName({ fileName: files[0].name }),
+                    availableGroups.value
+                );
             }
         } catch (error) {
             console.error('读取文件失败:', error);
@@ -119,27 +169,64 @@
     // Share the exact converted URIs between the preview and confirmation.
     const clash = computed(() => (props.isNew ? parseClashImport(props.editingNode?.url) : null));
 
-    // 解析批量导入的节点列表
-    const parsedNodes = computed(() => {
-        if (!props.editingNode?.url) return [];
-        const rename = createSourceNamer(dataStore.settings);
-        const lines =
+    const lines = computed(
+        () =>
             clash.value?.nodes ??
-            props.editingNode.url
+            (props.editingNode?.url || '')
                 .split('\n')
                 .map((l) => l.trim())
-                .filter(Boolean);
-        const customName = !clash.value && lines.length === 1 ? props.editingNode.name?.trim() : '';
-        return lines.map((line, index) => {
+                .filter(Boolean)
+    );
+    const isMultiLine = computed(
+        () => props.isNew && (Boolean(clash.value) || lines.value.length > 1)
+    );
+
+    // Match the bulk importer's URL deduplication before allocating numbers.
+    const previewLines = computed(() => {
+        if (!isMultiLine.value) return lines.value;
+        const seen = new Set(dataStore.subscriptions.map((node) => node.url));
+        return lines.value.filter((line) => {
+            if (!NODE_PROTOCOL_REGEX.test(line)) return true;
+            if (seen.has(line)) return false;
+            seen.add(line);
+            return true;
+        });
+    });
+    const duplicateCount = computed(() => lines.value.length - previewLines.value.length);
+    const parsedNodes = computed(() => {
+        if (!props.isNew || !previewLines.value.length) return [];
+        const rename = createManualNamer(dataStore.settings);
+        const manualBatch = appending.value ? priorNodes.value[0]?.manualBatch : fields.value;
+        // The store inserts after the last member of the batch. Inherited
+        // rules can share their region counter with earlier manual groups.
+        const last = priorNodes.value.at(-1);
+        if (last) {
+            for (const node of manualNodes.value) {
+                rename(node);
+                if (node.id === last.id) break;
+            }
+        }
+        const customName = isMultiLine.value ? '' : props.editingNode.name?.trim();
+        return previewLines.value.map((line, index) => {
             const protocol = getProtocol(line);
-            const name = customName || extractNodeName(line) || `${t('common.node')} ${index + 1}`;
-            return { line, protocol, name: rename(name, props.editingNode.group, true), index };
+            const name = customName || extractNodeName(line) || t('bulkImport.unnamed');
+            return {
+                line,
+                protocol,
+                name: rename({ name, group: batchName.value, manualBatch }),
+                index,
+            };
         });
     });
 
-    const isMultiLine = computed(() => {
-        return props.isNew && (Boolean(clash.value) || parsedNodes.value.length > 1);
-    });
+    const confirmDisabled = computed(
+        () =>
+            isReadingFile.value ||
+            importing.value ||
+            invalidGroup.value ||
+            (isMultiLine.value && !previewLines.value.length) ||
+            !props.editingNode?.url?.trim()
+    );
 
     const validLineCount = computed(() => parsedNodes.value.length);
 
@@ -166,21 +253,21 @@
         // Clash 已在本地转换。v2rayn:// 私有分享格式、sing-box JSON 需要后端解析，
         // 单行粘贴时也要交给后端转成标准 URI，否则会被原样存成一个坏节点
         const rawUrl = (props.editingNode?.url || '').trim();
-        if (clash.value && !clash.value.nodes.length) return;
+        if (confirmDisabled.value) return;
+        if (props.isNew) props.editingNode.group = batchName.value;
         const requiresServerParsing = props.isNew && rawUrl && needsServerParsing(rawUrl);
 
         if (props.isNew && (isMultiLine.value || requiresServerParsing)) {
-            // 多行批量导入 / 需后端转换：未填写分组时自动生成一个（用户无需手填）
-            let groupName = (props.editingNode.group || '').trim();
-            if (!groupName) {
-                groupName = buildAutoGroupName();
-                props.editingNode.group = groupName;
+            importing.value = true;
+            importingBatch = appending.value ? null : { ...fields.value };
+            const draft = props.editingNode;
+            try {
+                await handleBulkImport(clash.value?.nodes.join('\n') ?? draft.url, batchName.value);
+                if (props.editingNode === draft) emit('update:show', false);
+            } finally {
+                importing.value = false;
+                importingBatch = null;
             }
-            await handleBulkImport(
-                clash.value?.nodes.join('\n') ?? props.editingNode.url,
-                groupName
-            );
-            emit('update:show', false);
             return;
         }
 
@@ -195,6 +282,9 @@
             }
         }
 
+        if (props.isNew && !appending.value) {
+            props.editingNode.manualBatch = { ...fields.value };
+        }
         emit('confirm');
     };
 
@@ -228,7 +318,8 @@
         v-if="editingNode"
         :show="show"
         size="2xl"
-        :confirm-disabled="Boolean(clash && !clash.nodes.length)"
+        :confirm-disabled="confirmDisabled"
+        :close-on-confirm="false"
         @update:show="emit('update:show', $event)"
         @confirm="handleConfirm"
     >
@@ -284,10 +375,10 @@
 
         <template #body>
             <div class="space-y-6">
-                <!-- 名称和颜色标签 - 两栏布局 -->
+                <!-- 批量导入只显示批次名称，单个节点仍可自定义原名。 -->
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <!-- 节点名称 -->
-                    <div class="relative">
+                    <div v-if="!isMultiLine" class="relative">
                         <div class="flex flex-col">
                             <label
                                 for="node-name"
@@ -351,21 +442,68 @@
                     </div>
 
                     <!-- 分组选择 -->
-                    <div class="relative">
+                    <div
+                        class="relative"
+                        :class="{ 'sm:col-span-2': isMultiLine }"
+                        data-testid="batch-group"
+                    >
                         <div class="flex flex-col">
                             <label
                                 for="node-group"
                                 class="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 ml-1"
                             >
-                                {{ t('manualNodes.groupOptional') }}
+                                {{ t(isNew ? 'batchImport.name' : 'manualNodes.groupOptional') }}
                             </label>
                             <GroupSelector
                                 v-model="editingNode.group"
-                                :groups="groups"
-                                :placeholder="t('manualNodes.groupPlaceholder')"
+                                :groups="availableGroups"
+                                :placeholder="
+                                    t(
+                                        isNew
+                                            ? 'batchImport.placeholder'
+                                            : 'manualNodes.groupPlaceholder'
+                                    )
+                                "
                             />
                         </div>
                     </div>
+                </div>
+
+                <div v-if="isNew" class="space-y-3 -mt-3">
+                    <p
+                        v-if="invalidGroup"
+                        role="alert"
+                        class="text-xs text-red-600 dark:text-red-400"
+                    >
+                        {{ t('batchImport.invalid') }}
+                    </p>
+                    <p
+                        v-else-if="appending"
+                        data-testid="batch-append"
+                        class="text-xs leading-5 text-indigo-700 dark:text-indigo-300 break-words"
+                    >
+                        {{ t('batchImport.append', { name: batchName, count: priorNodes.length }) }}
+                    </p>
+                    <template v-else>
+                        <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">
+                            {{ t('batchImport.hint') }}
+                        </p>
+                        <details
+                            class="rounded-xl border border-gray-200 px-3 py-2.5 dark:border-gray-700"
+                            data-testid="batch-import-naming"
+                        >
+                            <summary
+                                class="cursor-pointer text-sm font-medium text-indigo-700 dark:text-indigo-300"
+                            >
+                                {{ t('manualBatches.title') }}
+                                <span
+                                    class="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400"
+                                    >{{ t('batchImport.naming') }}</span
+                                >
+                            </summary>
+                            <div class="pt-3"><BatchNamingFields v-model="fields" /></div>
+                        </details>
+                    </template>
                 </div>
 
                 <!-- 节点链接 -->
@@ -408,6 +546,7 @@
                             <button
                                 type="button"
                                 class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                :disabled="isReadingFile || importing"
                                 @click="openFilePicker"
                             >
                                 {{ t('manualNodes.fileImportPick') }}
@@ -468,7 +607,7 @@
                                 rows="8"
                                 @focus="urlFocused = true"
                                 @blur="urlFocused = false"
-                                @input="$emit('input-url', $event)"
+                                @input="!isMultiLine && $emit('input-url', $event)"
                                 class="flex-1 w-full bg-transparent border-0 focus-visible:ring-0 dark:text-white placeholder-gray-400 text-sm font-mono resize-none py-3 pl-3 pr-20 min-h-[160px]"
                                 :placeholder="t('manualNodes.urlPlaceholder')"
                             ></textarea>
@@ -492,13 +631,16 @@
                             : t('manualNodes.clashInvalid')
                     }}
                 </p>
+                <p
+                    v-if="duplicateCount"
+                    class="text-xs text-gray-500 dark:text-gray-400"
+                    role="status"
+                >
+                    {{ t('batchImport.duplicate', { count: duplicateCount }) }}
+                </p>
                 <!-- 批量导入预览 -->
                 <div
-                    v-if="
-                        parsedNodes.length > 0 &&
-                        (isMultiLine ||
-                            (isNew && singleProtocol && dataStore.settings?.autoRenameBySource))
-                    "
+                    v-if="parsedNodes.length > 0 && (isMultiLine || singleProtocol)"
                     class="space-y-2"
                 >
                     <div class="flex items-center justify-between">

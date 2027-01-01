@@ -2,6 +2,7 @@
     import { computed } from 'vue';
     import draggable from 'vuedraggable';
     import { useI18n } from '@/i18n/index.js';
+    import { getManualBatchId } from '../../../../functions/utils/manual-batch.js';
     import { DEFAULT_GROUP_KEY } from '@/composables/manual-nodes/groups.js';
 
     const { t } = useI18n();
@@ -31,16 +32,44 @@
             type: Array,
             default: () => [],
         },
+        selectedBatches: {
+            type: Array,
+            default: () => [],
+        },
     });
 
     const emit = defineEmits([
         'update:searchTerm',
         'update:groupFilter',
         'update:selectedIds',
+        'update:selectedBatches',
         'toggle-selection',
         'select-all',
         'deselect-all',
     ]);
+
+    const followed = computed(() => new Set(props.selectedBatches));
+    const batches = computed(() => {
+        const result = new Map();
+        for (const node of props.nodes) {
+            const id = getManualBatchId(node);
+            if (!result.has(id)) {
+                result.set(id, { id, name: node.group || t('manualNodes.ungrouped'), count: 0 });
+            }
+            result.get(id).count++;
+        }
+        // Keep deleted associations visible so they can be removed explicitly.
+        for (const id of followed.value) {
+            if (!result.has(id)) result.set(id, { id, name: t('batchProfiles.missing'), count: 0 });
+        }
+        return [...result.values()];
+    });
+
+    function toggleBatch(id) {
+        const next = new Set(followed.value);
+        if (!next.delete(id)) next.add(id);
+        emit('update:selectedBatches', [...next]);
+    }
 
     const searchModel = computed({
         get: () => props.searchTerm,
@@ -67,10 +96,42 @@
 </script>
 
 <template>
-    <div v-if="nodes.length > 0" class="space-y-2">
+    <div v-if="nodes.length > 0 || selectedBatches.length > 0" class="space-y-2">
+        <fieldset class="mb-4 min-w-0">
+            <legend class="text-sm font-medium text-gray-700 dark:text-gray-200">
+                {{ t('batchProfiles.title') }}
+            </legend>
+            <p class="mt-1 mb-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+                {{ t('batchProfiles.hint') }}
+            </p>
+            <div class="grid max-h-48 gap-2 overflow-auto p-0.5 sm:grid-cols-2">
+                <label
+                    v-for="batch in batches"
+                    :key="batch.id"
+                    class="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm focus-within:ring-2 focus-within:ring-indigo-500"
+                    :class="
+                        followed.has(batch.id)
+                            ? 'border-indigo-400 bg-indigo-50 text-indigo-800 dark:border-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-200'
+                            : 'border-gray-200 text-gray-700 dark:border-gray-700 dark:text-gray-300'
+                    "
+                >
+                    <input
+                        type="checkbox"
+                        data-testid="follow-manual-batch"
+                        :checked="followed.has(batch.id)"
+                        @change="toggleBatch(batch.id)"
+                        class="h-4 w-4 shrink-0 rounded border-gray-300 accent-indigo-600"
+                    />
+                    <span class="truncate" :title="batch.name">{{ batch.name }}</span>
+                    <span class="ml-auto shrink-0 text-xs tabular-nums">{{
+                        t('batchProfiles.count', { count: batch.count })
+                    }}</span>
+                </label>
+            </div>
+        </fieldset>
         <div class="flex justify-between items-center mb-2">
             <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {{ t('profileModal.selectNodes') }}
+                {{ t('batchProfiles.individual') }}
             </h4>
             <div class="space-x-2">
                 <button @click="emit('select-all')" class="text-xs text-indigo-600 hover:underline">
@@ -164,6 +225,12 @@
                         :title="node.name"
                         >{{ node.name || t('manualNodes.unnamed') }}</span
                     >
+                    <span
+                        v-if="followed.has(getManualBatchId(node))"
+                        class="shrink-0 rounded-md bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200"
+                    >
+                        {{ t('batchProfiles.included') }}
+                    </span>
                 </label>
             </div>
             <div v-if="filteredNodes.length === 0" class="text-center text-gray-500 text-sm py-4">

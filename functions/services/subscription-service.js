@@ -3,7 +3,7 @@
  * @author MiSub Team
  */
 
-import { createSourceNamer } from '../utils/source-naming.js';
+import { createManualNamer, hasManualNaming } from '../utils/manual-batch.js';
 import { nameSubscriptionUrls, writeSourceName } from './source-naming.js';
 import { parseNodeList } from '../modules/utils/node-parser.js';
 import { getProcessedUserAgent } from '../utils/format-utils.js';
@@ -675,7 +675,7 @@ export async function generateCombinedNodeList(
     const skipPrefixDueToRenaming =
         config.autoRenameBySource ||
         (nodeTransformConfig?.enabled && nodeTransformConfig?.rename?.template?.enabled);
-    const renameManual = createSourceNamer(config);
+    const renameManual = createManualNamer(config);
 
     // --- 阶段 1: 数据准备与手动节点处理 ---
 
@@ -692,6 +692,7 @@ export async function generateCombinedNodeList(
     });
 
     let manualProcessedLines = [];
+    const namedBatchLines = new Set();
     for (const sub of manualSubSourceGroups) {
         try {
             const rawUrl = typeof sub?.url === 'string' ? sub.url.trim() : '';
@@ -701,18 +702,23 @@ export async function generateCombinedNodeList(
                 plusAsSpace: Boolean(sub?.plusAsSpace),
             });
             const customNodeName = typeof sub.name === 'string' ? sub.name.trim() : '';
-            if (customNodeName && !sub?.isFromSubProfile) {
-                processedUrl = config.autoRenameBySource
-                    ? writeSourceName(processedUrl, renameManual(customNodeName, sub.group, true))
-                    : applyManualNodeName(processedUrl, customNodeName);
+            const batchNaming = hasManualNaming(sub);
+            if ((batchNaming || customNodeName) && !sub?.isFromSubProfile) {
+                processedUrl =
+                    batchNaming || config.autoRenameBySource
+                        ? writeSourceName(processedUrl, renameManual(sub))
+                        : applyManualNodeName(processedUrl, customNodeName);
             }
 
             const nodeGroup = typeof sub.group === 'string' ? sub.group.trim() : '';
-            if (prependGroupName && nodeGroup && !skipPrefixDueToRenaming)
+            if (prependGroupName && nodeGroup && !batchNaming && !skipPrefixDueToRenaming)
                 processedUrl = prependNodeName(processedUrl, nodeGroup);
 
             const shouldAddPrefix =
-                shouldPrependManualNodes && !skipPrefixDueToRenaming && !sub?.isFromSubProfile;
+                shouldPrependManualNodes &&
+                !batchNaming &&
+                !skipPrefixDueToRenaming &&
+                !sub?.isFromSubProfile;
             const finalRawUrl = shouldAddPrefix
                 ? prependNodeName(processedUrl, manualNodePrefix)
                 : processedUrl;
@@ -721,6 +727,9 @@ export async function generateCombinedNodeList(
             const transformed = await applySubscriptionTransforms([finalRawUrl], sub);
             if (transformed.length > 0) {
                 manualProcessedLines.push(...transformed);
+                if (batchNaming) {
+                    for (const line of transformed) namedBatchLines.add(line);
+                }
             }
         } catch (e) {
             // Ignore
@@ -988,7 +997,9 @@ export async function generateCombinedNodeList(
     let currentLines = [...new Set(rawCombinedLines)];
 
     if (!shouldKeepEmoji) {
-        currentLines = currentLines.map((line) => removeFlagEmoji(line));
+        currentLines = currentLines.map((line) =>
+            namedBatchLines.has(line) ? line : removeFlagEmoji(line)
+        );
     }
 
     // --- 阶段 2: 核心转换引擎 (Logic Transformation Engine) ---
@@ -1033,13 +1044,12 @@ export async function generateCombinedNodeList(
 
     // --- 阶段 3: 后置格式化与增强 (Post-Formatting & Enhancement) ---
 
-    // 3.1 YAML 兼容性净化
-    currentLines = currentLines.map((line) => sanitizeNodeForYaml(line));
-
-    // 3.2 最终智能化补齐 (Flag Emoji)
-    const finalLines = shouldKeepEmoji
-        ? currentLines.map((line) => addFlagEmoji(line))
-        : currentLines;
+    // Explicit batch labels already contain exactly the requested prefix,
+    // flag and suffix. Do not add a second generic flag before that prefix.
+    const finalLines = currentLines.map((line) => {
+        const sanitized = sanitizeNodeForYaml(line);
+        return shouldKeepEmoji && !namedBatchLines.has(line) ? addFlagEmoji(sanitized) : sanitized;
+    });
 
     // --- 阶段 4: 结果拼装与返回 ---
     const finalNodeList = finalLines.join('\n');

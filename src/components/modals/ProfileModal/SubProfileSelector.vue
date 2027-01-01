@@ -1,5 +1,6 @@
 <script setup>
     import { computed } from 'vue';
+    import { resolveManualIds } from '../../../../functions/utils/manual-batch.js';
     import draggable from 'vuedraggable';
     import { useI18n } from '@/i18n/index.js';
     import { wouldCreateCycle } from '@/utils/profile-graph.js';
@@ -7,6 +8,7 @@
     const { t } = useI18n();
 
     const props = defineProps({
+        manualNodes: { type: Array, default: () => [] },
         profiles: {
             type: Array,
             default: () => [],
@@ -192,8 +194,12 @@
                     {{ t('profileModal.cycleWarning') }}
                 </span>
                 <span v-else class="text-xs text-gray-400 dark:text-gray-500 shrink-0">
-                    {{ (item.subscriptions || []).length }} 机场 ·
-                    {{ (item.manualNodes || []).length }} 节点
+                    {{
+                        t('profiles.counts', {
+                            subscriptions: (item.subscriptions || []).length,
+                            nodes: resolveManualIds(item, manualNodes).length,
+                        })
+                    }}
                 </span>
             </label>
         </div>

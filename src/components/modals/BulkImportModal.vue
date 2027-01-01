@@ -10,6 +10,7 @@
     import { api } from '../../lib/http.js';
     import { generateNodeId } from '../../utils/id.js';
     import { readFilesAsText } from '../../utils/importFile.js';
+    import { uniqueManualGroup } from '../../../functions/utils/manual-batch.js';
     import { buildAutoGroupName } from '../../utils/auto-group-name.js';
 
     const { t } = useI18n();
@@ -50,7 +51,9 @@
     const handleConfirm = () => {
         if (activeTab.value !== 'text') return;
         // 未填分组时自动生成（用时间戳），免去手填
-        const group = selectedGroup.value.trim() || buildAutoGroupName();
+        const group =
+            selectedGroup.value.trim() ||
+            uniqueManualGroup(buildAutoGroupName(), manualNodeGroups.value);
         selectedGroup.value = group;
         emit('import', importText.value, group); // group passed as second arg
         importText.value = '';

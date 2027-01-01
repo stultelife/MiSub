@@ -1,5 +1,11 @@
+import { zh as batchProfilesZh, en as batchProfilesEn } from './manual-batch-profiles.js';
+import { zh as batchImportZh, en as batchImportEn } from './manual-batch-import.js';
+import { zh as manualBatchesZh, en as manualBatchesEn } from './manual-batches.js';
 export const messages = {
     'zh-CN': {
+        batchProfiles: batchProfilesZh,
+        batchImport: batchImportZh,
+        manualBatches: manualBatchesZh,
         app: {
             name: 'MiSub',
             home: '首页',
@@ -161,11 +167,11 @@ export const messages = {
             off: '关闭',
             self: '自建节点作落地',
             marked: '仅标记为落地的节点',
-            selfHint: '名称带「自建」标签或「落地」的节点用作出口。',
+            selfHint: '自建批次和名称带「自建」标签或「落地」的节点用作出口。',
             markedHint: '仅名称含「落地」的节点用作出口。',
             chainHint:
                 '在客户端选「中继选择」和「落地选择」。缺少任一侧时，链式出口拒绝连接，并使用智能 DNS。',
-            namingHint: '自动标出自建节点需在「设置 → 基础设置」开启「按来源自动命名」。',
+            namingHint: '旧的自定义分组可在「手动节点」保存批量命名，或给出口添加「落地」标记。',
             priority:
                 '快捷分流已接管本组 Clash 的转换引擎、分流模板和 DNS。下方节点处理规则仍然生效。',
             custom: '自定义域名（可选）',
@@ -734,6 +740,7 @@ export const messages = {
             normalRunning: '正常运行',
             needsRefreshNodes: '需要刷新节点',
             totalNodes: '总节点数',
+            nodeBreakdown: '机场 {source} 个 · 手动 {manual} 个',
             fromSources: '来自 {count} 个订阅源',
             combinedSubscriptions: '组合订阅',
             needsCreateProfile: '需要创建组合',
@@ -912,7 +919,8 @@ export const messages = {
             reservedPathCustomLogin: '"/{path}" 是系统保留路径，不可用作自定义管理后台路径',
             reservedPathSubscriptionToken: '系统保留路径不可用作自定义订阅 Token',
             reservedPathProfileToken: '系统保留路径不可用作订阅组分享 Token',
-            reservedTokenChars: 'Token 不能包含斜杠、问号、井号或空白字符',
+            reservedTokenChars:
+                'Token 不能包含斜杠、问号、井号或空白字符，请使用英文字母、数字或可用于路径的符号，例如 &、+、-、_。',
             reservedPathCharsToast: '路径仅允许字母、数字、下划线、中划线',
             webAccessTitle: 'Web 访问控制',
             webAccessDesc: '统一管理公开页访问、伪装页面和后台登录路径等访问行为。',
@@ -1924,6 +1932,9 @@ export const messages = {
         },
     },
     'en-US': {
+        batchProfiles: batchProfilesEn,
+        batchImport: batchImportEn,
+        manualBatches: manualBatchesEn,
         app: {
             name: 'MiSub',
             home: 'Home',
@@ -2161,12 +2172,12 @@ export const messages = {
             off: 'Off',
             self: 'Self-hosted exits',
             marked: 'Tagged exits only',
-            selfHint: 'Use nodes with the self-hosted or exit label as exits.',
+            selfHint: 'Use self-hosted batches and nodes with self-hosted or exit labels as exits.',
             markedHint: 'Only use nodes with the exit marker.',
             chainHint:
                 'Pick the relay and exit in the client. When either is missing, the chain rejects traffic and split DNS is used.',
             namingHint:
-                'Turn on Rename nodes by source in Basic settings to label self-hosted nodes automatically.',
+                'For legacy custom groups, save the naming settings in Manual nodes or tag the desired exits.',
             priority:
                 'Quick routing controls the Clash renderer, template and DNS for this profile. Node processing still applies.',
             custom: 'Custom domains (optional)',
@@ -2753,6 +2764,7 @@ export const messages = {
             normalRunning: 'Running normally',
             needsRefreshNodes: 'Refresh nodes',
             totalNodes: 'Total nodes',
+            nodeBreakdown: '{source} from sources · {manual} manual',
             fromSources: 'From {count} sources',
             combinedSubscriptions: 'Profiles',
             needsCreateProfile: 'Create a profile',
@@ -2939,7 +2951,8 @@ export const messages = {
             reservedPathCustomLogin: '"/{path}" is reserved and cannot be used as admin path',
             reservedPathSubscriptionToken: 'Reserved paths cannot be used as subscription token',
             reservedPathProfileToken: 'Reserved paths cannot be used as profile share token',
-            reservedTokenChars: 'Token cannot contain slash, question mark, hash, or whitespace',
+            reservedTokenChars:
+                'Token cannot contain slash, question mark, hash, or whitespace. Use letters A–Z, digits or path-safe symbols such as & + - _.',
             reservedPathCharsToast: 'Only letters, numbers, underscores and hyphens are allowed',
             webAccessTitle: 'Web Access Control',
             webAccessDesc: 'Manage public-page access, disguise pages and admin login paths.',

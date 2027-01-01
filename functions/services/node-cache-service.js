@@ -75,7 +75,7 @@ function hashCacheVariant(text) {
  *
  * @param {string} type - 缓存类型 ('profile' | 'token')
  * @param {string} identifier - 标识符
- * @param {{include?: string|null, exclude?: string|null, rename?: string|null, emoji?: string|null}} [params]
+ * @param {{include?: string|null, exclude?: string|null, rename?: string|null, emoji?: string|null, batches?: string|null}} [params]
  * @returns {string} 缓存键
  */
 export function generateRequestVariantCacheKey(type, identifier, params = {}) {
@@ -85,6 +85,7 @@ export function generateRequestVariantCacheKey(type, identifier, params = {}) {
     if (params.exclude) parts.push(`e:${params.exclude}`);
     if (params.rename) parts.push(`r:${params.rename}`);
     if (params.emoji) parts.push(`m:${params.emoji}`);
+    if (params.batches) parts.push('b:' + params.batches);
     if (parts.length === 0) return base;
     return `${base}_${hashCacheVariant(parts.join('|'))}`;
 }

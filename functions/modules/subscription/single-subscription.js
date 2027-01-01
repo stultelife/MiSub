@@ -1,5 +1,10 @@
 import { namePreviewNodes, writeSourceName } from '../../services/source-naming.js';
-import { createSourceNamer } from '../../utils/source-naming.js';
+import {
+    createManualNamer,
+    hasManualNaming,
+    isManualBatchNode,
+    getManualBatchId,
+} from '../../utils/manual-batch.js';
 import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse } from '../utils.js';
 import { parseNodeInfo } from '../utils/geo-utils.js';
@@ -50,14 +55,24 @@ export async function handleSingleSubscriptionMode(
 
     const settings = (await storageAdapter.get(KV_KEY_SETTINGS)) || {};
     // 检查是否为手工节点
-    if (!subscription.url.startsWith('http') || subscription.isManualNode) {
+    if (isManualBatchNode(subscription)) {
+        const rename = createManualNamer(settings);
+        // A single-node preview still uses its position in the import batch.
+        if (
+            hasManualNaming(subscription) &&
+            typeof storageAdapter.getAllSubscriptions === 'function'
+        ) {
+            const siblings = await storageAdapter.getAllSubscriptions();
+            const key = getManualBatchId(subscription);
+            for (const node of siblings) {
+                if (node.id === subscriptionId) break;
+                if (isManualBatchNode(node) && getManualBatchId(node) === key) rename(node);
+            }
+        }
         const label = typeof subscription.name === 'string' ? subscription.name.trim() : '';
         const url =
-            settings.autoRenameBySource && label
-                ? writeSourceName(
-                      subscription.url,
-                      createSourceNamer(settings)(label, subscription.group, true)
-                  )
+            hasManualNaming(subscription) || (settings.autoRenameBySource && label)
+                ? writeSourceName(subscription.url, rename(subscription))
                 : subscription.url;
         const nodeInfo = parseNodeInfo(url);
         const manualNodeResult = {

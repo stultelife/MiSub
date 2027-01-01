@@ -47,44 +47,11 @@
         if (!value) props.settings.autoUpdateInterval = 0;
     };
 
-    // 系统保留路径列表，这些路径会与前端路由或后端 API 冲突
-    const RESERVED_PATHS = [
-        'settings',
-        'login',
-        'groups',
-        'nodes',
-        'subscriptions',
-        'dashboard',
-        'api',
-        'explore',
-        'sub',
-        'cron',
-        'assets',
-        '@vite',
-        'public',
-        'profile',
-        'offline',
-        'logout',
-        'auth_debug',
-        'auth_check',
-        'data',
-        'kv_test',
-        'clients',
-        'system',
-        'github',
-        'telegram',
-        'test_notification',
-        'misubs',
-        'node_count',
-        'fetch_external_url',
-        'batch_update_nodes',
-        'subscription_nodes',
-        'debug_subscription',
-        'preview',
-    ];
-
-    const getPathSegment = (value) => value.replace(/^\/+/, '').split('/')[0].toLowerCase();
-    const hasInvalidTokenChars = (value) => /[\s\/?#]/.test(value);
+    import {
+        RESERVED_PATHS,
+        getPathSegment,
+        hasInvalidTokenChars,
+    } from '../../../utils/subscription-token.js';
 
     const customLoginPathError = computed(() => {
         const value = props.settings.customLoginPath;

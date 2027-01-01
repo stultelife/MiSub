@@ -1,11 +1,13 @@
 <script setup>
     import { computed } from 'vue';
+    import { resolveManualIds } from '../../../functions/utils/manual-batch.js';
     import { useI18n } from '../../i18n/index.js';
     import Switch from '../ui/Switch.vue';
 
     const { t } = useI18n();
 
     const props = defineProps({
+        manualNodes: { type: Array, default: () => [] },
         profile: {
             type: Object,
             required: true,
@@ -38,8 +40,8 @@
     const subProfileCount = computed(() =>
         Array.isArray(props.profile?.subProfiles) ? props.profile.subProfiles.length : 0
     );
-    const manualNodeCount = computed(() =>
-        Array.isArray(props.profile?.manualNodes) ? props.profile.manualNodes.length : 0
+    const manualNodeCount = computed(
+        () => resolveManualIds(props.profile, props.manualNodes).length
     );
     const isEnabled = computed(() => props.profile?.enabled !== false);
     const isPublic = computed(() => props.profile?.isPublic === true);

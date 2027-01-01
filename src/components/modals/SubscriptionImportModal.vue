@@ -14,6 +14,7 @@
     import ParseResult from './SubscriptionImport/ParseResult.vue';
     import GroupSelector from '../ui/GroupSelector.vue'; // Added
     import { readFilesAsText } from '../../utils/importFile.js';
+    import { uniqueManualGroup } from '../../../functions/utils/manual-batch.js';
     import { buildAutoGroupName } from '../../utils/auto-group-name.js';
 
     const isDev = import.meta.env.DEV;
@@ -105,7 +106,10 @@
     const importFiles = async (fileList) => {
         // 用户未填分组时，用文件名自动生成，免去手填
         if (!groupName.value.trim() && fileList?.length) {
-            groupName.value = buildAutoGroupName({ fileName: fileList[0].name });
+            groupName.value = uniqueManualGroup(
+                buildAutoGroupName({ fileName: fileList[0].name }),
+                props.groups
+            );
         }
         const targetGroupName = groupName.value;
         errorMessage.value = '';

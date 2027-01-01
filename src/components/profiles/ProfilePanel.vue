@@ -10,6 +10,7 @@
 
     const props = defineProps({
         profiles: Array,
+        manualNodes: { type: Array, default: () => [] },
         paginatedProfiles: {
             type: Array,
             default: () => [],
@@ -209,6 +210,7 @@
                 >
                     <ProfileCard
                         :profile="profile"
+                        :manual-nodes="manualNodes"
                         :is-sorting="isSorting"
                         :compact="compact"
                         @edit="handleEdit(profile.id)"

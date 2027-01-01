@@ -1,5 +1,8 @@
 export function buildAutoSortedSubscriptions(allSubscriptions, manualNodes) {
-    const subs = allSubscriptions.filter((s) => s.url && /^https?:\/\//.test(s.url));
+    const manualIds = new Set(manualNodes.map((node) => node.id));
+    const subs = allSubscriptions.filter(
+        (s) => s.url && /^https?:\/\//.test(s.url) && !manualIds.has(s.id)
+    );
     const nodes = [...manualNodes];
 
     const regionKeywords = {

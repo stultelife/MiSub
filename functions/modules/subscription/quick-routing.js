@@ -1,4 +1,5 @@
 import yaml from 'js-yaml';
+import { isSelfHosted } from '../../utils/source-naming.js';
 import { parseQuickDomains } from '../../utils/quick-domains.js';
 import { isLocalProxyEndpoint } from '../../utils/node-utils.js';
 import { normalizeWireGuardLocalAddresses, urlsToClashProxies } from '../../utils/url-to-clash.js';
@@ -31,6 +32,31 @@ const APPS = [
     ['netflix', '🎥 Netflix'],
     ['paypal', '💶 PayPal'],
 ];
+
+// Match on connection settings, never on a user-editable display name alone.
+// These keys remain local to the request and are not written into the YAML.
+function proxyIdentity(proxy) {
+    const connection = { ...proxy };
+    delete connection.name;
+    delete connection.metadata;
+    return JSON.stringify(connection);
+}
+
+function batchExitKeys(nodes, options, mode) {
+    const candidates = (nodes || []).filter(
+        (node) =>
+            node.group === '落地' ||
+            node.manualBatch?.marked ||
+            (mode === 'self' && (node.manualBatch?.id || isSelfHosted(node.group))) ||
+            node.name?.includes('落地')
+    );
+    return new Set(
+        urlsToClashProxies(
+            candidates.map((node) => node.url),
+            options
+        ).map(proxyIdentity)
+    );
+}
 
 function domainRules(routing) {
     const policies = new Map();
@@ -165,6 +191,9 @@ export function renderQuickRouting(nodeList, options = {}, routing = {}) {
     const unique = uniqueNames();
     const chain = routing.chain === 'marked' || routing.chain === 'self';
     const apps = routing.mode !== 'basic';
+    const batchExits = chain
+        ? batchExitKeys(options.manualBatchNodes, options, routing.chain)
+        : null;
     const buckets = new Map([...REGIONS.values(), OTHER].map((group) => [group, []]));
     const proxies = [];
     const exits = [];
@@ -181,7 +210,8 @@ export function renderQuickRouting(nodeList, options = {}, routing = {}) {
         if (isLocalProxyEndpoint(proxy)) continue;
         if (
             chain &&
-            (proxy.name.includes('落地') ||
+            ((batchExits.size && batchExits.has(proxyIdentity(node))) ||
+                proxy.name.includes('落地') ||
                 (routing.chain === 'self' &&
                     /(?:^|[^\p{L}\p{N}])自建(?![\p{L}\p{N}])/u.test(proxy.name)))
         ) {

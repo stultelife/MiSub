@@ -154,6 +154,7 @@
     <div class="max-w-(--breakpoint-xl) mx-auto">
         <div ref="profilesSectionRef" data-testid="profiles-section">
             <ProfilePanel
+                :manual-nodes="manualNodes"
                 :profiles="profiles"
                 :paginated-profiles="paginatedProfiles"
                 :current-page="profilesCurrentPage"

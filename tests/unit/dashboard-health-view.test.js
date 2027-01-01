@@ -93,6 +93,7 @@ describe('DashboardView 待处理事项', () => {
     beforeEach(() => {
         pushMock.mockClear();
         subscriptionsRef.value = [];
+        manualNodesRef.value = [];
         pinia = createPinia();
         setActivePinia(pinia);
         // 忽略列表已改为存在设置里，不再需要清 localStorage；
@@ -103,6 +104,19 @@ describe('DashboardView 待处理事项', () => {
         const dataStore = useDataStore();
         dataStore.profiles = [{ id: 'profile-1', name: '日常', enabled: true, customId: 'daily' }];
         useSettingsStore().setConfig({ mytoken: 'stable-token', profileToken: 'share-token' });
+    });
+
+    it('includes manual nodes in the total without counting them as airport subscriptions', () => {
+        subscriptionsRef.value = [
+            { id: 's1', enabled: true, nodeCount: '10' },
+            { id: 's2', enabled: true, nodeCount: 2 },
+        ];
+        manualNodesRef.value = [{ id: 'n1' }, { id: 'n2' }];
+        const wrapper = mountDashboard();
+        expect(wrapper.vm.totalNodesCount).toBe(14);
+        expect(wrapper.vm.subscriptionsCount).toBe(2);
+        expect(wrapper.get('stat-cards-stub').attributes('manualcount')).toBe('2');
+        wrapper.unmount();
     });
 
     // The modals are `defineAsyncComponent`s. test-utils calls their real loaders even for

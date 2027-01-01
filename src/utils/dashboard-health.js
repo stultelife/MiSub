@@ -1,12 +1,14 @@
 import { getSubscriptionTrafficState } from './dashboard-deeplink.js';
 
+import { isStableToken } from './subscription-token.js';
+
 const DEFAULT_NOW = () => Date.now();
 
 function getTokenState(settings = {}) {
     const token = settings.mytoken;
     if (!token) return 'missing';
     if (token === 'auto') return 'auto';
-    return 'stable';
+    return isStableToken(token) ? 'stable' : 'missing';
 }
 
 function getTrafficState(sub, now) {
