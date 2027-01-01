@@ -220,16 +220,57 @@ describe('filtered INI chain exits', () => {
         expect(parsed['proxy-groups'].some((g) => 'Exclude-Filter' in g)).toBe(false);
     });
 
-    it('falls back only to a standalone self-hosted tag in the old marked-exit preset', () => {
+    it('keeps all unmarked self-hosted nodes as normal regional choices', () => {
         const parsed = render(ini(), {
             isMeta: true,
             proxies: [node('🇯🇵 自建 JP 01', 'a'), node('非自建', 'b')],
         });
-        expect(members(parsed, 'Exit')).toEqual(['经中继｜🇯🇵 自建 JP 01']);
-        expect(members(parsed, 'Region')).toEqual(['非自建']);
+        expect(members(parsed, 'Exit')).toEqual(['REJECT']);
+        expect(members(parsed, 'Region')).toEqual(['🇯🇵 自建 JP 01', '非自建']);
+        expect(parsed.proxies).toHaveLength(2);
+        expect(parsed.rules).toContain('MATCH,Exit');
     });
 
-    it('identifies a renamed batch with the same conversion flags as the main node list', () => {
+    it.each([true, false])(
+        'does not offer an empty chain to normal selectors (Meta %s)',
+        (isMeta) => {
+            const preset = [
+                '[Proxy Group]',
+                '🚀 默认代理 = select, 🖥️ 落地选择, Region, DIRECT',
+                '🔗 中继选择 = select, Region, REJECT, Exclude-Filter=^REJECT$',
+                '🖥️ 落地选择 = select, REJECT, Exclude-Filter=^(?!经中继｜.*落地).*$, empty-fallback=REJECT',
+                'App = select, 🚀 默认代理, 🖥️ 落地选择, Region, DIRECT',
+                'ChainOnly = select, 🖥️ 落地选择, DIRECT',
+                '[custom]',
+                'custom_chain_proxy=🖥️ 落地选择\`🔗 中继选择\`经中继｜',
+                group('Region', 'select', '.*'),
+                '[Rule]',
+                'DOMAIN,example.org,🖥️ 落地选择',
+                'MATCH,🚀 默认代理',
+            ].join('\n');
+            const parsed = render(preset, {
+                isMeta,
+                proxies: [node('自建 HK 01', 'a'), node('Transit', 'b')],
+            });
+            expect(parsed.proxies).toHaveLength(2);
+            expect(members(parsed, 'Region')).toEqual(['自建 HK 01', 'Transit']);
+            expect(members(parsed, '🖥️ 落地选择')).toEqual(['REJECT']);
+            expect(members(parsed, '🚀 默认代理')).toEqual(['Region', 'DIRECT']);
+            expect(members(parsed, 'App')).toEqual(['🚀 默认代理', 'Region', 'DIRECT']);
+            expect(members(parsed, 'ChainOnly')).toEqual(['🖥️ 落地选择', 'DIRECT']);
+            expect(parsed.rules).toContain('DOMAIN,example.org,🖥️ 落地选择');
+            if (isMeta) {
+                const tagged = render(preset, {
+                    isMeta,
+                    proxies: [node('自建 HK 01', 'a'), node('落地 JP 01', 'b')],
+                });
+                expect(members(tagged, '🖥️ 落地选择')).toEqual(['经中继｜落地 JP 01']);
+                expect(members(tagged, '🚀 默认代理')[0]).toBe('🖥️ 落地选择');
+            }
+        }
+    );
+
+    it('keeps manual batches regional unless explicitly marked and combines both marker sources', () => {
         const parsed = yaml.load(
             renderClashFromIniTemplate(ini(), {
                 isMeta: true,
@@ -242,14 +283,19 @@ describe('filtered INI chain exits', () => {
                     {
                         url: 'trojan://demo@edge.example:443#Original',
                         group: 'Batch',
-                        manualBatch: { id: 'test' },
+                        manualBatch: { id: 'test', marked: true },
+                    },
+                    {
+                        url: 'trojan://demo@relay.example:443#Transit',
+                        group: 'Batch',
+                        manualBatch: { id: 'plain' },
                     },
                 ],
                 nodeList:
-                    'trojan://demo@edge.example:443#Numbered\ntrojan://demo@relay.example:443#Transit',
+                    'trojan://demo@edge.example:443#Numbered\ntrojan://demo@relay.example:443#Transit\ntrojan://demo@tagged.example:443#落地',
             })
         );
-        expect(members(parsed, 'Exit')).toEqual(['经中继｜Numbered']);
+        expect(members(parsed, 'Exit')).toEqual(['经中继｜Numbered', '经中继｜落地']);
         expect(members(parsed, 'Region')).toEqual(['Transit']);
     });
 

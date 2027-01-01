@@ -74,37 +74,48 @@ function matchesGroup(group) {
     }
 }
 
+function usesMarkedExits(group, prefix) {
+    return (
+        !group.filters.length &&
+        !option(group, 'filter') &&
+        prefix === '经中继｜' &&
+        option(group, 'exclude-filter') === '^(?!经中继｜.*落地).*$'
+    );
+}
+
 function selectLandings(proxies, group, prefix, options) {
     const matches = matchesGroup(group);
-    // custom_proxy_group filters were resolved against original names by
-    // the template processor. Proxy Group options target the generated copies.
+    // A numbered batch can hide its explicit exit tag. Plain manual batches
+    // and self-hosted names alone never opt into the marked-exit preset.
+    const marked = usesMarkedExits(group, prefix)
+        ? batchExitKeys(options.manualBatchNodes, options, 'marked')
+        : null;
+    // custom_proxy_group filters apply to originals, Proxy Group options to copies.
     const resolved = group.filters.length ? new Set(group.members) : null;
-    const eligible = proxies.filter(
-        (proxy) =>
-            !proxy['dialer-proxy'] &&
-            !isLocalProxyEndpoint(proxy) &&
-            (!resolved || resolved.has(proxy.name || proxy.tag))
-    );
-    const selected = eligible.filter((proxy) => matches(prefix + (proxy.name || proxy.tag)));
-    // The old marked-exit preset predates manual batches. Prefer explicitly
-    // marked exits; only this exact preset may fall back to self-hosted nodes.
-    if (
-        selected.length ||
-        resolved ||
-        option(group, 'filter') ||
-        prefix !== '经中继｜' ||
-        option(group, 'exclude-filter') !== '^(?!经中继｜.*落地).*$'
-    )
-        return selected;
-    const marked = batchExitKeys(options.manualBatchNodes, options, 'marked');
-    const byMarker = eligible.filter((proxy) => marked.has(proxyIdentity(proxy)));
-    if (byMarker.length) return byMarker;
-    const self = batchExitKeys(options.manualBatchNodes, options, 'self');
-    return eligible.filter(
-        (proxy) =>
-            /(?:^|[^\p{L}\p{N}])自建(?![\p{L}\p{N}])/u.test(proxy.name || proxy.tag) ||
-            (self.size && self.has(proxyIdentity(proxy)))
-    );
+    return proxies.filter((proxy) => {
+        const name = proxy.name || proxy.tag;
+        if (
+            proxy['dialer-proxy'] ||
+            isLocalProxyEndpoint(proxy) ||
+            (resolved && !resolved.has(name))
+        )
+            return false;
+        return matches(prefix + name) || (marked?.size && marked.has(proxyIdentity(proxy)));
+    });
+}
+
+// Keep the empty selector for rules that explicitly require a chain. Remove it
+// from optional choices so a saved client selection cannot keep blocking apps.
+// A template with only the chain and DIRECT must never silently go direct.
+function omitEmptyExitChoice(model, entry, landing) {
+    const main = '🚀 默认代理';
+    const regions = new Set(entry.members.filter((name) => !['DIRECT', 'REJECT'].includes(name)));
+    for (const group of model.groups) {
+        if (!group.members.includes(landing)) continue;
+        const choices = group.members.filter((name) => name !== landing);
+        if ((group.name === main && regions.has(choices[0])) || choices[0] === main)
+            group.members = choices;
+    }
 }
 
 // Follow nested region selectors. Filtering just the first hop is insufficient
@@ -204,9 +215,18 @@ export function applyMihomoChainProxy(
         const entryGroup = ensureGroup(model, entryName, baseNames);
         const landingGroup = ensureGroup(model, landingName, []);
 
+        const markedPreset =
+            model.meta?.source === 'ini' &&
+            landingName === '🖥️ 落地选择' &&
+            entryName === '🔗 中继选择' &&
+            usesMarkedExits(landingGroup, prefix);
         if (entryGroup.members.length === 0) entryGroup.members = [...baseNames];
         if (!enableDialerProxy) {
-            if (landingGroup.members.length === 0) landingGroup.members = [...baseNames];
+            if (markedPreset) {
+                landingGroup.members = ['REJECT'];
+                removeDynamicMemberOptions(landingGroup);
+                omitEmptyExitChoice(model, entryGroup, landingName);
+            } else if (landingGroup.members.length === 0) landingGroup.members = [...baseNames];
             return;
         }
 
@@ -219,6 +239,7 @@ export function applyMihomoChainProxy(
             }
         }
 
+        if (markedPreset && !exits.length) omitEmptyExitChoice(model, entryGroup, landingName);
         const copies = exits.map((proxy) => {
             const baseName = proxy.name || proxy.tag;
             let name = `${prefix}${baseName}`;

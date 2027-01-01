@@ -168,9 +168,9 @@ export const messages = {
             self: '自建节点作落地',
             marked: '仅标记为落地的节点',
             selfHint: '自建批次和名称带「自建」标签或「落地」的节点用作出口。',
-            markedHint: '仅名称含「落地」的节点用作出口。',
+            markedHint: '只使用名称含「落地」或分组为「落地」的节点。普通自建节点保留在地区组。',
             chainHint:
-                '在客户端选「中继选择」和「落地选择」。缺少任一侧时，链式出口拒绝连接，并使用智能 DNS。',
+                '没有可用落地时，默认代理只列出可用地区，落地组显示 REJECT。有落地后可在客户端选择中继和落地。',
             namingHint: '旧的自定义分组可在「手动节点」保存批量命名，或给出口添加「落地」标记。',
             priority:
                 '快捷分流已接管本组 Clash 的转换引擎、分流模板和 DNS。下方节点处理规则仍然生效。',
@@ -2176,9 +2176,10 @@ export const messages = {
             self: 'Self-hosted exits',
             marked: 'Tagged exits only',
             selfHint: 'Use self-hosted batches and nodes with self-hosted or exit labels as exits.',
-            markedHint: 'Only use nodes with the exit marker.',
+            markedHint:
+                'Use nodes labelled or grouped as 落地. Other self-hosted nodes stay in their regions.',
             chainHint:
-                'Pick the relay and exit in the client. When either is missing, the chain rejects traffic and split DNS is used.',
+                'Without a usable exit, the default proxy lists available regions and the exit group shows REJECT. Select a relay and exit when available.',
             namingHint:
                 'For legacy custom groups, save the naming settings in Manual nodes or tag the desired exits.',
             priority:

@@ -132,15 +132,30 @@ describe('quick Mihomo routing', () => {
         verifyReferences(marked);
     });
 
+    it('keeps unmarked manual nodes in their regions when the last tagged exit disappears', () => {
+        const labels = ['自建 香港 01', '自建 美国 01', '狮城'];
+        const result = profile({ chain: 'marked' }, labels, {
+            manualBatchNodes: [
+                { url: nodes(labels).split('\n')[0], group: '自建', manualBatch: { id: 'test' } },
+            ],
+        });
+        expect(members(result, main)).toEqual(['🇭🇰 香港节点', '🇸🇬 狮城节点', '🇺🇸 美国节点']);
+        expect(members(result, '🇭🇰 香港节点')).toEqual([labels[0]]);
+        expect(members(result, '🇺🇸 美国节点')).toEqual([labels[1]]);
+        expect(members(result, exit)).toEqual(['REJECT']);
+        expect(result['proxy-groups'].every((g) => !g.proxies.includes(exit))).toBe(true);
+        expect(result.proxies).toHaveLength(3);
+        verifyReferences(result);
+    });
+
     it.each([
-        ['entry only', ['狮城']],
         ['exit only', ['落地 美国']],
         ['neither', []],
     ])('fails closed with %s', (_, labels) => {
         const result = profile({ chain: 'marked', dns: 'inherit' }, labels, {
             customDnsOverride: 'enable: true\nnameserver: [192.0.2.53]',
         });
-        expect(members(result, main)[0]).toBe(exit);
+        expect(members(result, main)).toEqual(['REJECT']);
         expect(members(result, exit)).toEqual(['REJECT']);
         expect(result.dns.nameserver.every((r) => r.endsWith('#' + main))).toBe(true);
         expect(result.proxies.some((p) => p['dialer-proxy'])).toBe(false);
