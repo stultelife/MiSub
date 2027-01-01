@@ -12,6 +12,21 @@ function formatUriServer(server) {
     return server.includes(':') && !server.startsWith('[') ? `[${server}]` : server;
 }
 
+// Keep Clash-specific hints as optional query fields, separate from the
+// overloaded "ech" parameter used by other clients for their own formats.
+function appendTransportHints(params, proxy) {
+    const ipVersion = proxy['ip-version'];
+    if (typeof ipVersion === 'string' && ipVersion)
+        params.push(`ip-version=${encodeURIComponent(ipVersion)}`);
+    const ech = proxy['ech-opts'];
+    if (!ech || typeof ech !== 'object') return;
+    if (typeof ech.enable === 'boolean') params.push(ech.enable ? 'ech-enable=1' : 'ech-enable=0');
+    for (const key of ['config', 'query-server-name']) {
+        if (typeof ech[key] === 'string' && ech[key])
+            params.push(`ech-${key}=${encodeURIComponent(ech[key])}`);
+    }
+}
+
 function appendHysteria2RealmParams(params, realmOpts) {
     if (!realmOpts || typeof realmOpts !== 'object') return;
     if (realmOpts['realm-id']) params.push(`realm-id=${encodeURIComponent(realmOpts['realm-id'])}`);
@@ -283,6 +298,9 @@ export function convertClashProxyToUrl(proxy) {
             if (proxy.flow) params.push(`flow=${proxy.flow}`);
             const sniVal = proxy.servername !== undefined ? proxy.servername : proxy.sni;
             if (sniVal !== undefined) params.push(`sni=${encodeURIComponent(sniVal)}`);
+            appendTransportHints(params, proxy);
+            const alpn = Array.isArray(proxy.alpn) ? proxy.alpn.join(',') : proxy.alpn;
+            if (typeof alpn === 'string' && alpn) params.push(`alpn=${encodeURIComponent(alpn)}`);
             if (proxy['client-fingerprint'])
                 params.push(`fp=${encodeURIComponent(proxy['client-fingerprint'])}`);
             if (proxy['dialer-proxy'])
@@ -292,6 +310,7 @@ export function convertClashProxyToUrl(proxy) {
 
         if (type === 'hysteria2' || type === 'hy2' || type === 'hy') {
             const params = [];
+            appendTransportHints(params, proxy);
             const password = proxy.password || proxy.auth || '';
             if (proxy.obfs) params.push(`obfs=${encodeURIComponent(proxy.obfs)}`);
             if (proxy['obfs-password'])

@@ -125,7 +125,19 @@ export async function handleRuleTemplatesRequest(request, env) {
                 return createJsonResponse({ success: false, message: '请求数据格式错误' }, 400);
             }
 
-            const templates = normalizeCustomRuleTemplates(body?.templates || body?.data || []);
+            // 保存是整表替换。只允许显式空列表清空模板，不能用过滤后的残缺列表覆盖旧数据。
+            const input = body?.templates ?? body?.data;
+            if (!Array.isArray(input)) return createErrorResponse('请提供规则模板列表', 400);
+            if (input.length > MAX_TEMPLATE_COUNT) {
+                return createErrorResponse(`最多可保存 ${MAX_TEMPLATE_COUNT} 个规则模板`, 400);
+            }
+            const templates = normalizeCustomRuleTemplates(input);
+            if (templates.length !== input.length) {
+                return createErrorResponse(
+                    `未保存更改。请检查每个模板是否包含 INI 分节标题，且内容不超过 ${MAX_TEMPLATE_CONTENT_LENGTH} 个字符。`,
+                    400
+                );
+            }
             await storageAdapter.put(KV_KEY_RULE_TEMPLATES, templates);
             return createJsonResponse({
                 success: true,

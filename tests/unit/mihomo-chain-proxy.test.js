@@ -182,3 +182,107 @@ describe('Mihomo chain proxy', () => {
         expect(copies.map((proxy) => proxy.name)).toEqual(['CHAIN: HK-01', 'CHAIN: JP-01']);
     });
 });
+
+describe('filtered INI chain exits', () => {
+    function ini(filter = '^(?!经中继｜.*落地).*$') {
+        return [
+            '[Proxy Group]',
+            'Exit = select, REJECT, Exclude-Filter=' + filter + ', empty-fallback=REJECT',
+            'Relay = select, Region, REJECT, Exclude-Filter=^REJECT$',
+            '[custom]',
+            'custom_chain_proxy=Exit\`Relay\`经中继｜',
+            group('Region', 'select', '.*'),
+            '[Rule]',
+            'MATCH,Exit',
+        ].join('\n');
+    }
+    function node(name, id) {
+        return { name, type: 'trojan', server: id + '.example', port: 443, password: 'demo' };
+    }
+    function members(config, name) {
+        return config['proxy-groups'].find((g) => g.name === name)?.proxies;
+    }
+
+    it('uses only marked exits and excludes even renamed copies from nested relay groups', () => {
+        const parsed = render(ini(), {
+            isMeta: true,
+            proxies: [
+                node('自建 JP', 'a'),
+                node('Transit', 'b'),
+                node('落地 JP', 'c'),
+                node('Alias', 'c'),
+            ],
+        });
+        expect(parsed.proxies).toHaveLength(5);
+        expect(members(parsed, 'Exit')).toEqual(['经中继｜落地 JP']);
+        expect(members(parsed, 'Relay')).toEqual(['Region']);
+        expect(members(parsed, 'Region')).toEqual(['自建 JP', 'Transit']);
+        expect(parsed['proxy-groups'].some((g) => 'Exclude-Filter' in g)).toBe(false);
+    });
+
+    it('falls back only to a standalone self-hosted tag in the old marked-exit preset', () => {
+        const parsed = render(ini(), {
+            isMeta: true,
+            proxies: [node('🇯🇵 自建 JP 01', 'a'), node('非自建', 'b')],
+        });
+        expect(members(parsed, 'Exit')).toEqual(['经中继｜🇯🇵 自建 JP 01']);
+        expect(members(parsed, 'Region')).toEqual(['非自建']);
+    });
+
+    it('identifies a renamed batch with the same conversion flags as the main node list', () => {
+        const parsed = yaml.load(
+            renderClashFromIniTemplate(ini(), {
+                isMeta: true,
+                ruleLevel: 'none',
+                enableUdp: true,
+                skipCertVerify: true,
+                enableTfo: true,
+                addFlagEmoji: false,
+                manualBatchNodes: [
+                    {
+                        url: 'trojan://demo@edge.example:443#Original',
+                        group: 'Batch',
+                        manualBatch: { id: 'test' },
+                    },
+                ],
+                nodeList:
+                    'trojan://demo@edge.example:443#Numbered\ntrojan://demo@relay.example:443#Transit',
+            })
+        );
+        expect(members(parsed, 'Exit')).toEqual(['经中继｜Numbered']);
+        expect(members(parsed, 'Region')).toEqual(['Transit']);
+    });
+
+    it('keeps a rejected selector when neither a relay nor an exit can be selected safely', () => {
+        for (const [template, proxies] of [
+            [ini(), PROXIES],
+            [ini(), [node('自建 JP', 'a')]],
+            [ini('^(?!经中继｜.*DE).*$'), [node('自建 JP', 'a'), node('Transit', 'b')]],
+            [ini('['), PROXIES],
+        ]) {
+            const parsed = render(template, { isMeta: true, proxies });
+            expect(parsed.proxies).toHaveLength(proxies.length);
+            expect(members(parsed, 'Exit')).toEqual(['REJECT']);
+        }
+    });
+
+    it('does not silently replace empty ACL selectors with every node', () => {
+        for (const [exit, entry] of [
+            ['(HK)', '(DE)'],
+            ['(DE)', '(JP)'],
+        ]) {
+            const template = [
+                '[custom]',
+                group('Exit', 'select', exit),
+                group('Relay', 'select', entry),
+                'custom_chain_proxy=Exit\`Relay',
+                '[Rule]',
+                'MATCH,Exit',
+            ].join('\n');
+            const parsed = render(template, { isMeta: true });
+            expect(parsed.proxies).toHaveLength(2);
+            expect(members(parsed, 'Exit')).toEqual(['REJECT']);
+            expect(parsed.rules).toContain('MATCH,Exit');
+        }
+    });
+});

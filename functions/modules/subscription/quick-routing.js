@@ -1,5 +1,5 @@
 import yaml from 'js-yaml';
-import { isSelfHosted } from '../../utils/source-naming.js';
+import { batchExitKeys, proxyIdentity } from './chain-sources.js';
 import { parseQuickDomains } from '../../utils/quick-domains.js';
 import { isLocalProxyEndpoint } from '../../utils/node-utils.js';
 import { normalizeWireGuardLocalAddresses, urlsToClashProxies } from '../../utils/url-to-clash.js';
@@ -32,31 +32,6 @@ const APPS = [
     ['netflix', '🎥 Netflix'],
     ['paypal', '💶 PayPal'],
 ];
-
-// Match on connection settings, never on a user-editable display name alone.
-// These keys remain local to the request and are not written into the YAML.
-function proxyIdentity(proxy) {
-    const connection = { ...proxy };
-    delete connection.name;
-    delete connection.metadata;
-    return JSON.stringify(connection);
-}
-
-function batchExitKeys(nodes, options, mode) {
-    const candidates = (nodes || []).filter(
-        (node) =>
-            node.group === '落地' ||
-            node.manualBatch?.marked ||
-            (mode === 'self' && (node.manualBatch?.id || isSelfHosted(node.group))) ||
-            node.name?.includes('落地')
-    );
-    return new Set(
-        urlsToClashProxies(
-            candidates.map((node) => node.url),
-            options
-        ).map(proxyIdentity)
-    );
-}
 
 function domainRules(routing) {
     const policies = new Map();

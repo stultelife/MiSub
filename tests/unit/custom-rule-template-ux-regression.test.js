@@ -171,6 +171,19 @@ describe('Custom rule template UX regressions', () => {
         expect(wrapper.text()).toContain('custom:missing-template');
     });
 
+    it('warns about missing catch-all rules while editing a partial INI template', async () => {
+        const content = '[custom]\nruleset=DIRECT,[]GEOIP,CN\n# ruleset=REJECT,[]FINAL';
+        const wrapper = mountWithStore(RuleTemplateManager, {
+            ruleTemplates: [{ id: 'partial', name: 'Partial', enabled: true, content }],
+        });
+
+        expect(wrapper.text()).toContain('共 1 条规则，缺少 FINAL 或 MATCH');
+        await wrapper.find('textarea').setValue(content + '\nruleset=REJECT,[]FINAL');
+        expect(wrapper.text()).toContain('共 2 条规则，已包含兜底规则');
+        await wrapper.find('textarea').setValue('[Rule]\nMATCH,DIRECT');
+        expect(wrapper.text()).toContain('共 1 条规则，已包含兜底规则');
+    });
+
     it('prefills new custom rule templates with a complete editable standard template', async () => {
         const wrapper = mountWithStore(RuleTemplateManager, {
             ruleTemplates: [],
