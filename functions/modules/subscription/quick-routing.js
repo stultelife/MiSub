@@ -201,7 +201,10 @@ export function renderQuickRouting(nodeList, options = {}, routing = {}) {
         .filter(([, names]) => names.length)
         .map(([region, names]) => select(region, names));
     const regionNames = regions.map((g) => g.name);
-    const choices = chain ? [EXIT, ...regionNames] : regionNames;
+    // An empty exit selector stays unavailable even if the client remembers
+    // the previous chain. Offer only usable regions for normal app traffic.
+    const choices =
+        chain && exits.length && regionNames.length ? [EXIT, ...regionNames] : regionNames;
     const groups = [select(MAIN, choices)];
     if (chain) {
         // Only original, independent nodes can be entries. If either side is

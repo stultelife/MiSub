@@ -154,7 +154,7 @@ describe('dynamic profile membership', () => {
                         subconverter: { engineMode: 'builtin' },
                     },
                 ],
-                [entry, member('first'), other]
+                [entry, { ...member('first'), group: '落地' }, other]
             );
             await env.MISUB_KV.put(
                 'misub_rule_templates_v1',
