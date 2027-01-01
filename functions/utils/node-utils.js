@@ -67,7 +67,7 @@ function base64UrlSafeDecodeUtf8(str) {
     return decodeURIComponent(escape(atob(normalizeBase64(str))));
 }
 
-function updateSsrRemarks(link, updater) {
+export function updateSsrRemarks(link, updater) {
     if (!link || !link.toLowerCase().startsWith('ssr://')) return link;
     try {
         const rawPayload = link.substring('ssr://'.length).split('#')[0];

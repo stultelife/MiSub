@@ -1,4 +1,5 @@
 // FILE: src/composables/useManualNodes.js
+import { createSourceNamer } from '../../functions/utils/source-naming.js';
 import { ref, computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDataStore } from '../stores/useDataStore.js';
@@ -42,8 +43,25 @@ export function useManualNodes(markDirty) {
 
     const activeGroupFilter = ref(null); // null = all, or group name string
 
+    const displayManualNodes = computed(() => {
+        // Keep the stored labels intact when a user disables naming or moves
+        // a batch to a different group. Number before search and pagination.
+        const config = settingsStore.config;
+        const rename = createSourceNamer(config);
+        return config.autoRenameBySource
+            ? manualNodes.value.map((node) => ({
+                  ...node,
+                  name: rename(node.name, node.group, true),
+              }))
+            : manualNodes.value;
+    });
+
     const filteredManualNodes = computed(() => {
-        return filterManualNodes(manualNodes.value, searchTerm.value, activeGroupFilter.value);
+        return filterManualNodes(
+            displayManualNodes.value,
+            searchTerm.value,
+            activeGroupFilter.value
+        );
     });
 
     const manualNodesTotalPages = computed(() => {
@@ -276,7 +294,10 @@ export function useManualNodes(markDirty) {
 
     function reorderManualNodes(newOrder) {
         const currentManualNodes = manualNodes.value;
-        const reorderedVisibleNodes = [...(newOrder || [])];
+        const originals = new Map(currentManualNodes.map((node) => [node.id, node]));
+        const reorderedVisibleNodes = (newOrder || []).map(
+            (node) => originals.get(node.id) || node
+        );
         const newOrderIds = new Set(reorderedVisibleNodes.map((node) => node.id));
         const orderedManualNodes =
             newOrderIds.size > 0 && newOrderIds.size < currentManualNodes.length
@@ -427,7 +448,8 @@ export function useManualNodes(markDirty) {
     }
 
     return {
-        manualNodes, // Returns computed filtered list
+        manualNodes,
+        displayManualNodes,
         manualNodeGroups,
         groupedManualNodes,
         manualNodesCurrentPage,

@@ -39,6 +39,7 @@
 
     const {
         manualNodes,
+        displayManualNodes,
         manualNodesCurrentPage,
         manualNodesTotalPages,
         paginatedManualNodes,
@@ -190,7 +191,7 @@
 <template>
     <div class="max-w-(--breakpoint-xl) mx-auto">
         <ManualNodePanel
-            :manual-nodes="manualNodes"
+            :manual-nodes="displayManualNodes"
             :paginated-manual-nodes="paginatedManualNodes"
             :current-page="manualNodesCurrentPage"
             :total-pages="manualNodesTotalPages"

@@ -340,6 +340,22 @@
                 </template>
             </SectionHeader>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div
+                    class="p-4 bg-white/70 dark:bg-gray-900/50 border border-gray-200/70 dark:border-white/10 misub-radius-lg md:col-span-2 flex items-start justify-between gap-4"
+                >
+                    <div>
+                        <p class="text-sm font-medium text-gray-900 dark:text-gray-200">
+                            {{ t('settings.sourceNamingTitle') }}
+                        </p>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                            {{ t('settings.sourceNamingDesc') }}
+                        </p>
+                    </div>
+                    <Switch
+                        v-model="settings.autoRenameBySource"
+                        data-testid="source-naming-switch"
+                    />
+                </div>
                 <!-- 节点持久化（D1）：始终显示，不满足条件时禁用并给出原因 -->
                 <div
                     class="p-4 bg-white/70 dark:bg-gray-900/50 border border-gray-200/70 dark:border-white/10 misub-radius-lg md:col-span-2"

@@ -1,3 +1,4 @@
+import { namePreviewNodes } from '../../services/source-naming.js';
 import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse } from '../utils.js';
 import { parseNodeInfo } from '../utils/geo-utils.js';
@@ -47,7 +48,7 @@ export async function handleSingleSubscriptionMode(
     }
 
     // 检查是否为手工节点
-    if (!subscription.url.startsWith('http')) {
+    if (!subscription.url.startsWith('http') || subscription.isManualNode) {
         // 手工节点：直接解析节点URL
         const nodeInfo = parseNodeInfo(subscription.url);
         const manualNodeResult = {
@@ -82,11 +83,12 @@ export async function handleSingleSubscriptionMode(
         const snapshot =
             (await getNodeSnapshotForOutput(env, subscription)) ||
             (await ensureSnapshotForOutput(env, subscription, { reason: 'single' }));
-        const nodes = snapshot
+        const parsed = snapshot
             ? parseNodeList(snapshot.nodes.join('\n'), {
                   plusAsSpace: Boolean(subscription?.plusAsSpace),
               })
             : [];
+        const nodes = namePreviewNodes(parsed, subscription.name, settings);
         return {
             success: true,
             subscriptions: [
@@ -123,6 +125,7 @@ export async function handleSingleSubscriptionMode(
         storageAdapter,
         subscription
     );
+    if (result.success) result.nodes = namePreviewNodes(result.nodes, subscription.name, settings);
 
     return {
         success: true,
