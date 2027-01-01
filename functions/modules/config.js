@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS = {
     enableFlagEmoji: true,
     enablePublicPage: true,
     storageType: 'kv',
+    autoRenameBySource: false,
     enableNodePersistence: false, // 仅在 D1 存储且绑定 MISUB_DB 时可用
     // 新增：借鉴Sub-Store和miaomiaowu的功能
     enableSubscriptionSync: true, // 启用订阅同步

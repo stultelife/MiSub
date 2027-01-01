@@ -28,7 +28,11 @@
         { label: '香港', pattern: '(香港|HK|Hong Kong)', icon: '🇭🇰' },
         { label: '台湾', pattern: '(台湾|TW|Taiwan)', icon: '🇨🇳' },
         { label: '日本', pattern: '(日本|JP|Japan)', icon: '🇯🇵' },
-        { label: '新加坡', pattern: '(新加坡|SG|Singapore)', icon: '🇸🇬' },
+        {
+            label: '新加坡',
+            pattern: '(新加坡|狮城|獅城|星加坡|Singapore|(?:^|[^A-Za-z])(?:SGP?|SIN)(?![A-Za-z]))',
+            icon: '🇸🇬',
+        },
         { label: '美国', pattern: '(美国|US|USA)', icon: '🇺🇸' },
         { label: '韩国', pattern: '(韩国|KR|Korea)', icon: '🇰🇷' },
         { label: '德国', pattern: '(德国|DE|Germany)', icon: '🇩🇪' },

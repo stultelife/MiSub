@@ -27,16 +27,32 @@ export function convertClashProxyToUrl(proxy) {
     try {
         const type = (proxy.type || '').toLowerCase();
         const name = proxy.name || 'Untitled';
-        const server = proxy.server;
-        const uriServer = formatUriServer(server);
+        // Unquoted [IPv6] is a one-element YAML sequence. Only unwrap that form.
+        let server = proxy.server;
+        if (Array.isArray(server)) {
+            if (server.length !== 1 || typeof server[0] !== 'string' || !server[0].includes(':'))
+                return null;
+            server = server[0];
+        }
         const port = proxy.port;
-
-        if (!server || !port) return null;
+        if (typeof server !== 'string' || !server.trim() || !port) return null;
+        server = server.trim().replace(/^\[([^\]]*:[^\]]*)\]$/, '$1');
+        const uriServer = formatUriServer(server);
 
         if (type === 'mieru') {
             const params = new URLSearchParams();
-            for (const key of ['username', 'password', 'transport', 'udp', 'multiplexing', 'handshake-mode', 'mtu', 'profile']) {
-                if (proxy[key] !== undefined && proxy[key] !== null) params.set(key, String(proxy[key]));
+            for (const key of [
+                'username',
+                'password',
+                'transport',
+                'udp',
+                'multiplexing',
+                'handshake-mode',
+                'mtu',
+                'profile',
+            ]) {
+                if (proxy[key] !== undefined && proxy[key] !== null)
+                    params.set(key, String(proxy[key]));
             }
             return `mierus://${formatUriServer(server)}:${port}?${params.toString()}#${encodeURIComponent(name)}`;
         }
@@ -56,7 +72,11 @@ export function convertClashProxyToUrl(proxy) {
                 }
                 const fingerprint = proxy['client-fingerprint'] || proxy.fingerprint;
                 if (fingerprint) params.set('fp', fingerprint);
-                if (proxy.alpn) params.set('alpn', Array.isArray(proxy.alpn) ? proxy.alpn.join(',') : proxy.alpn);
+                if (proxy.alpn)
+                    params.set(
+                        'alpn',
+                        Array.isArray(proxy.alpn) ? proxy.alpn.join(',') : proxy.alpn
+                    );
             }
             const query = params.toString();
             return `${scheme}://${userInfo}${uriServer}:${port}${query ? `?${query}` : ''}#${encodeURIComponent(name)}`;
@@ -86,7 +106,7 @@ export function convertClashProxyToUrl(proxy) {
         if (type === 'ssr' || type === 'shadowsocksr') {
             const password = base64UrlSafeEncode(proxy.password);
             const params = `obfs=${proxy.obfs || 'plain'}&obfsparam=${base64UrlSafeEncode(proxy['obfs-param'] || '')}&protocol=${proxy.protocol || 'origin'}&protoparam=${base64UrlSafeEncode(proxy['protocol-param'] || '')}&remarks=${base64UrlSafeEncode(name)}`;
-            const ssrBody = `${server}:${port}:${proxy.protocol || 'origin'}:${proxy.cipher || 'none'}:${proxy.obfs || 'plain'}:${password}/?${params}`;
+            const ssrBody = `${uriServer}:${port}:${proxy.protocol || 'origin'}:${proxy.cipher || 'none'}:${proxy.obfs || 'plain'}:${password}/?${params}`;
             return `ssr://${base64UrlSafeEncode(ssrBody)}`;
         }
 
@@ -191,6 +211,7 @@ export function convertClashProxyToUrl(proxy) {
             if (!uuid) return null;
             const encryption = (proxy.encryption || 'none').trim();
             const params = [`encryption=${encryption}`];
+            if (typeof proxy.udp === 'boolean') params.push(proxy.udp ? 'udp=1' : 'udp=0');
             if (proxy.network) params.push(`type=${proxy.network}`);
             const wsOpts = proxy.wsOpts || proxy['ws-opts'];
             if (wsOpts) {
@@ -225,7 +246,7 @@ export function convertClashProxyToUrl(proxy) {
                 // 下行未显式声明安全配置时，mihomo 会继承上行的 TLS/REALITY；
                 // 反向导出需要把它物化成 Xray downloadSettings 的显式值。
                 const extraObj = serializeXhttpExtra(xhttpOpts, {
-                    server: proxy.server,
+                    server,
                     port: proxy.port,
                     tls: proxy.tls === true,
                     servername: proxy.servername ?? proxy.sni,
@@ -279,7 +300,8 @@ export function convertClashProxyToUrl(proxy) {
             if (sni !== undefined) params.push(`sni=${encodeURIComponent(sni)}`);
             if (proxy.skipCertVerify || proxy['skip-cert-verify']) params.push('insecure=1');
             // 证书指纹固定，保证自签证书节点导出后仍可校验
-            if (proxy.fingerprint) params.push(`pinSHA256=${encodeURIComponent(proxy.fingerprint)}`);
+            if (proxy.fingerprint)
+                params.push(`pinSHA256=${encodeURIComponent(proxy.fingerprint)}`);
             if (proxy.ports !== undefined) params.push(`ports=${encodeURIComponent(proxy.ports)}`);
             if (proxy['hop-interval'] !== undefined)
                 params.push(`hop-interval=${encodeURIComponent(proxy['hop-interval'])}`);
@@ -314,7 +336,7 @@ export function convertClashProxyToUrl(proxy) {
                 proxy.username && proxy.password
                     ? `${encodeURIComponent(proxy.username)}:${encodeURIComponent(proxy.password)}@`
                     : '';
-            return `socks5://${auth}${server}:${port}#${encodeURIComponent(name)}`;
+            return `socks5://${auth}${uriServer}:${port}#${encodeURIComponent(name)}`;
         }
 
         if (type === 'http') {
@@ -322,7 +344,7 @@ export function convertClashProxyToUrl(proxy) {
                 proxy.username && proxy.password
                     ? `${encodeURIComponent(proxy.username)}:${encodeURIComponent(proxy.password)}@`
                     : '';
-            return `http://${auth}${server}:${port}#${encodeURIComponent(name)}`;
+            return `http://${auth}${uriServer}:${port}#${encodeURIComponent(name)}`;
         }
 
         if (type === 'snell') {
@@ -354,7 +376,7 @@ export function convertClashProxyToUrl(proxy) {
                 params.push(`extra-headers=${encodeURIComponent(proxy['extra-headers'])}`);
             const query = params.length > 0 ? `?${params.join('&')}` : '';
             const scheme = proxy.quic ? 'naive+quic' : 'naive+https';
-            return `${scheme}://${auth}${server}:${port}${query}#${encodeURIComponent(name)}`;
+            return `${scheme}://${auth}${uriServer}:${port}${query}#${encodeURIComponent(name)}`;
         }
 
         if (type === 'anytls') {
@@ -482,10 +504,7 @@ export function convertClashProxyToUrl(proxy) {
                 params.set('keepalive', String(proxy['persistent-keepalive']));
             if (proxy['preshared-key'] || proxy.presharedKey)
                 params.set('presharedkey', proxy['preshared-key'] || proxy.presharedKey);
-            let serverAddr = proxy.server;
-            if (serverAddr.includes(':') && !serverAddr.startsWith('['))
-                serverAddr = `[${serverAddr}]`;
-            return `wireguard://${encodeURIComponent(proxy['private-key'])}@${serverAddr}:${proxy.port}?${params.toString()}#${encodeURIComponent(name)}`;
+            return `wireguard://${encodeURIComponent(proxy['private-key'])}@${uriServer}:${proxy.port}?${params.toString()}#${encodeURIComponent(name)}`;
         }
 
         return null;

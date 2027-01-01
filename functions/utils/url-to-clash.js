@@ -148,6 +148,7 @@ function parseVlessUrl(url) {
             uuid,
         };
 
+        if (params.has('udp')) proxy.udp = ['1', 'true'].includes(params.get('udp'));
         if (params.has('encryption')) {
             proxy.encryption = params.get('encryption');
         }
@@ -314,7 +315,7 @@ function parseVlessUrl(url) {
         if (params.get('flow')) {
             proxy.flow = params.get('flow');
         }
-        
+
         // VLESS Encryption（mlkem768x25519plus）
         const encryption = params.get('encryption');
         if (encryption && encryption !== 'none') {
@@ -1556,7 +1557,9 @@ export function urlToClashProxy(url) {
             const beforeHash = hashIndex < 0 ? body : body.slice(0, hashIndex);
             const queryIndex = beforeHash.indexOf('?');
             const authority = queryIndex < 0 ? beforeHash : beforeHash.slice(0, queryIndex);
-            const query = new URLSearchParams(queryIndex < 0 ? '' : beforeHash.slice(queryIndex + 1));
+            const query = new URLSearchParams(
+                queryIndex < 0 ? '' : beforeHash.slice(queryIndex + 1)
+            );
             let server;
             let port;
             if (authority.startsWith('[')) {
@@ -1568,12 +1571,21 @@ export function urlToClashProxy(url) {
                 server = authority.slice(0, split);
                 port = Number(authority.slice(split + 1));
             }
-            const proxy = { name: extractName(url) || `Mieru-${server}`, type: 'mieru', server, port };
-            for (const key of ['username', 'password', 'transport', 'handshake-mode', 'profile']) if (query.has(key)) proxy[key] = query.get(key);
-            for (const key of ['udp', 'multiplexing']) if (query.has(key)) proxy[key] = query.get(key) === 'true';
+            const proxy = {
+                name: extractName(url) || `Mieru-${server}`,
+                type: 'mieru',
+                server,
+                port,
+            };
+            for (const key of ['username', 'password', 'transport', 'handshake-mode', 'profile'])
+                if (query.has(key)) proxy[key] = query.get(key);
+            for (const key of ['udp', 'multiplexing'])
+                if (query.has(key)) proxy[key] = query.get(key) === 'true';
             if (query.has('mtu')) proxy.mtu = Number(query.get('mtu'));
             return proxy;
-        } catch { return null; }
+        } catch {
+            return null;
+        }
     }
 
     const lowerUrl = url.toLowerCase();

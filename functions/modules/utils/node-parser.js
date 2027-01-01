@@ -3,7 +3,7 @@
  * 提供节点URL解析和处理功能
  */
 
-import yaml from 'js-yaml';
+import { parseClashImport } from '../../utils/clash-import.js';
 import { parseNodeInfo, extractNodeRegion } from './geo-utils.js';
 // [注意] node-parser.js 在 functions/modules/utils/，而 node-utils.js 在 functions/utils/
 // 所以需要向上两级找到 functions/utils/
@@ -195,35 +195,6 @@ export function extractValidNodes(text) {
 
     let nodes = [];
 
-    const extractClashConfigNodes = (configObj) => {
-        if (!configObj || typeof configObj !== 'object') return [];
-        const extracted = [];
-        const topProxies = configObj.proxies || configObj.Proxy;
-        if (Array.isArray(topProxies)) {
-            topProxies.forEach((proxy) => {
-                const url = convertClashProxyToUrl(proxy);
-                if (url) extracted.push(url);
-            });
-        }
-        const providers = configObj['proxy-providers'];
-        if (providers && typeof providers === 'object' && !Array.isArray(providers)) {
-            Object.values(providers).forEach((provider) => {
-                if (
-                    provider &&
-                    typeof provider === 'object' &&
-                    String(provider.type || '').toLowerCase() === 'inline' &&
-                    Array.isArray(provider.payload)
-                ) {
-                    provider.payload.forEach((proxy) => {
-                        const url = convertClashProxyToUrl(proxy);
-                        if (url) extracted.push(url);
-                    });
-                }
-            });
-        }
-        return extracted;
-    };
-
     // 0. 尝试解析为 sing-box / Mihomo JSON 配置（outbounds / proxies / inline proxy-providers）
     const trimmed = text.trim();
     if (trimmed.startsWith('{')) {
@@ -233,25 +204,13 @@ export function extractValidNodes(text) {
                 nodes = extractSingboxNodes(jsonObj);
                 if (nodes.length > 0) return nodes;
             }
-            const clashJsonNodes = extractClashConfigNodes(jsonObj);
-            if (clashJsonNodes.length > 0) return clashJsonNodes;
         } catch (e) {
             console.debug('[NodeParser] JSON parse failed, trying other formats:', e);
         }
     }
 
-    // 1. 尝试解析为 Clash / Mihomo YAML
-    // 只有当包含 proxies 或 proxy-providers 关键字时才尝试，避免普通文本解析报错
-    const lowerText = text.toLowerCase();
-    if (/\b(proxies|proxy-providers)\s*:/.test(lowerText)) {
-        try {
-            const yamlObj = yaml.load(text);
-            nodes = extractClashConfigNodes(yamlObj);
-            if (nodes.length > 0) return nodes;
-        } catch (e) {
-            console.debug('[NodeParser] YAML parse failed, trying other formats:', e);
-        }
-    }
+    const clash = parseClashImport(text);
+    if (clash?.nodes.length) return clash.nodes;
 
     // 2. 尝试解码 Base64 订阅内容
     let processedText = text;

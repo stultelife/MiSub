@@ -5,11 +5,17 @@
     import GroupSelector from '../ui/GroupSelector.vue'; // Added
     import { useDataStore } from '../../stores/useDataStore.js';
     import { useSubscriptions } from '../../composables/useSubscriptions.js';
-    import { useBulkImportLogic, needsServerParsing } from '../../composables/useBulkImportLogic.js';
+    import {
+        useBulkImportLogic,
+        needsServerParsing,
+    } from '../../composables/useBulkImportLogic.js';
     import { useManualNodes } from '../../composables/useManualNodes.js';
     import { useI18n } from '../../i18n/index.js';
     import { parseSurgeConfig } from '../../utils/protocolConverter.js';
     import { IMPORT_FILE_ACCEPT, readFilesAsText } from '../../utils/importFile.js';
+    import { parseClashImport } from '../../../functions/utils/clash-import.js';
+    import { createSourceNamer } from '../../../functions/utils/source-naming.js';
+    import { extractNodeName } from '../../lib/utils.js';
     import { buildAutoGroupName } from '../../utils/auto-group-name.js';
 
     const props = defineProps({
@@ -29,7 +35,14 @@
 
     const { addSubscriptionsFromBulk } = useSubscriptions(markDirty);
     const { addNodesFromBulk } = useManualNodes(markDirty);
-    const { handleBulkImport } = useBulkImportLogic({ addSubscriptionsFromBulk, addNodesFromBulk });
+    const { handleBulkImport } = useBulkImportLogic({
+        addSubscriptionsFromBulk,
+        addNodesFromBulk: (nodes, group) =>
+            addNodesFromBulk(
+                nodes.map((node) => ({ ...node, isManualNode: true })),
+                group
+            ),
+    });
 
     // [文件导入] 新增节点时支持选择本地文件，内容直接填入编辑框，复用多行预览与批量导入流程
     const fileInputRef = ref(null);
@@ -81,6 +94,8 @@
     const getProtocol = (url) => {
         if (!url) return null;
         const lowerUrl = url.toLowerCase().trim();
+        if (lowerUrl.startsWith('wireguard://')) return { name: 'WireGuard', color: 'blue' };
+        if (lowerUrl.startsWith('mierus://')) return { name: 'Mieru', color: 'teal' };
         if (lowerUrl.startsWith('anytls://')) return { name: 'AnyTLS', color: 'slate' };
         if (lowerUrl.startsWith('v2rayn://')) return { name: 'v2rayN', color: 'blue' };
         if (lowerUrl.startsWith('hysteria2://') || lowerUrl.startsWith('hy2://'))
@@ -101,43 +116,28 @@
         return null;
     };
 
-    // 从链接提取节点名称
-    const extractNodeName = (url) => {
-        if (!url) return null;
-        try {
-            // VMess 特殊处理
-            if (url.toLowerCase().startsWith('vmess://')) {
-                const decoded = atob(url.slice(8));
-                const config = JSON.parse(decoded);
-                return config.ps || config.remarks || null;
-            }
-            // 其他协议尝试从 fragment 或参数中提取
-            const hashIndex = url.indexOf('#');
-            if (hashIndex !== -1) {
-                return decodeURIComponent(url.slice(hashIndex + 1)) || null;
-            }
-        } catch {
-            return null;
-        }
-        return null;
-    };
+    // Share the exact converted URIs between the preview and confirmation.
+    const clash = computed(() => (props.isNew ? parseClashImport(props.editingNode?.url) : null));
 
     // 解析批量导入的节点列表
     const parsedNodes = computed(() => {
         if (!props.editingNode?.url) return [];
-        const lines = props.editingNode.url
-            .split('\n')
-            .map((l) => l.trim())
-            .filter(Boolean);
+        const rename = createSourceNamer(dataStore.settings);
+        const lines =
+            clash.value?.nodes ??
+            props.editingNode.url
+                .split('\n')
+                .map((l) => l.trim())
+                .filter(Boolean);
         return lines.map((line, index) => {
             const protocol = getProtocol(line);
             const name = extractNodeName(line) || `${t('common.node')} ${index + 1}`;
-            return { line, protocol, name, index };
+            return { line, protocol, name: rename(name, props.editingNode.group, true), index };
         });
     });
 
     const isMultiLine = computed(() => {
-        return props.isNew && parsedNodes.value.length > 1;
+        return props.isNew && (Boolean(clash.value) || parsedNodes.value.length > 1);
     });
 
     const validLineCount = computed(() => parsedNodes.value.length);
@@ -162,9 +162,10 @@
     };
 
     const handleConfirm = async () => {
-        // v2rayn:// 私有分享格式、Clash YAML、sing-box JSON 前端解析不了，
+        // Clash 已在本地转换。v2rayn:// 私有分享格式、sing-box JSON 需要后端解析，
         // 单行粘贴时也要交给后端转成标准 URI，否则会被原样存成一个坏节点
         const rawUrl = (props.editingNode?.url || '').trim();
+        if (clash.value && !clash.value.nodes.length) return;
         const requiresServerParsing = props.isNew && rawUrl && needsServerParsing(rawUrl);
 
         if (props.isNew && (isMultiLine.value || requiresServerParsing)) {
@@ -174,7 +175,10 @@
                 groupName = buildAutoGroupName();
                 props.editingNode.group = groupName;
             }
-            await handleBulkImport(props.editingNode.url, groupName);
+            await handleBulkImport(
+                clash.value?.nodes.join('\n') ?? props.editingNode.url,
+                groupName
+            );
             emit('update:show', false);
             return;
         }
@@ -223,6 +227,7 @@
         v-if="editingNode"
         :show="show"
         size="2xl"
+        :confirm-disabled="Boolean(clash && !clash.nodes.length)"
         @update:show="emit('update:show', $event)"
         @confirm="handleConfirm"
     >
@@ -475,6 +480,17 @@
                     </div>
                 </div>
 
+                <p
+                    v-if="clash && (!clash.nodes.length || clash.skipped)"
+                    role="alert"
+                    class="text-sm text-amber-600 dark:text-amber-400"
+                >
+                    {{
+                        clash.nodes.length
+                            ? t('manualNodes.clashSkipped', { count: clash.skipped })
+                            : t('manualNodes.clashInvalid')
+                    }}
+                </p>
                 <!-- 批量导入预览 -->
                 <div v-if="isMultiLine && parsedNodes.length > 0" class="space-y-2">
                     <div class="flex items-center justify-between">

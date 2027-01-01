@@ -3,6 +3,8 @@
  * @author MiSub Team
  */
 
+import { createSourceNamer } from '../utils/source-naming.js';
+import { nameSubscriptionUrls, writeSourceName } from './source-naming.js';
 import { parseNodeList } from '../modules/utils/node-parser.js';
 import { getProcessedUserAgent } from '../utils/format-utils.js';
 import { buildFetchProxyUrl } from '../utils/fetch-proxy-utils.js';
@@ -671,7 +673,9 @@ export async function generateCombinedNodeList(
     // [重要] 当智能重命名模板启用时，跳过前缀添加，因为智能重命名会完全覆盖节点名称
     // 用户可以在模板中使用 {name} 变量来保留原始信息
     const skipPrefixDueToRenaming =
-        nodeTransformConfig?.enabled && nodeTransformConfig?.rename?.template?.enabled;
+        config.autoRenameBySource ||
+        (nodeTransformConfig?.enabled && nodeTransformConfig?.rename?.template?.enabled);
+    const renameManual = createSourceNamer(config);
 
     // --- 阶段 1: 数据准备与手动节点处理 ---
 
@@ -682,7 +686,7 @@ export async function generateCombinedNodeList(
 
     // 重构后的手动节点处理逻辑
     const manualSubSourceGroups = misubs.filter((sub) => {
-        if (sub?.isFromSubProfile) return true;
+        if (sub?.isFromSubProfile || sub?.isManualNode) return true;
         const url = typeof sub?.url === 'string' ? sub.url.trim() : '';
         return Boolean(url) && !/^https?:\/\//i.test(url);
     });
@@ -697,8 +701,11 @@ export async function generateCombinedNodeList(
                 plusAsSpace: Boolean(sub?.plusAsSpace),
             });
             const customNodeName = typeof sub.name === 'string' ? sub.name.trim() : '';
-            if (customNodeName && !sub?.isFromSubProfile)
-                processedUrl = applyManualNodeName(processedUrl, customNodeName);
+            if (customNodeName && !sub?.isFromSubProfile) {
+                processedUrl = config.autoRenameBySource
+                    ? writeSourceName(processedUrl, renameManual(customNodeName, sub.group, true))
+                    : applyManualNodeName(processedUrl, customNodeName);
+            }
 
             const nodeGroup = typeof sub.group === 'string' ? sub.group.trim() : '';
             if (prependGroupName && nodeGroup && !skipPrefixDueToRenaming)
@@ -725,6 +732,7 @@ export async function generateCombinedNodeList(
     const httpSubs = misubs.filter(
         (sub) =>
             !sub?.isFromSubProfile &&
+            !sub?.isManualNode &&
             sub &&
             sub.url &&
             /^https?:\/\//i.test(sub.url) &&
@@ -959,7 +967,15 @@ export async function generateCombinedNodeList(
     };
 
     // 使用并发控制器限制同时请求数量，避免网络拥塞
-    const subPromises = httpSubs.map((sub) => limiter(() => fetchSingleSubscription(sub)));
+    // Resolve each source independently, before combining snapshots/live/cache
+    // and before running any group operators. No source inference from URLs.
+    const subPromises = httpSubs.map((sub) =>
+        limiter(async () => {
+            const text = await fetchSingleSubscription(sub);
+            if (!config.autoRenameBySource || !text) return text;
+            return nameSubscriptionUrls(text.split('\n'), sub.name, config).join('\n');
+        })
+    );
     const processedSubContents = await Promise.all(subPromises);
 
     // --- 阶段 1: 原始数据汇聚 (Raw Data Aggregation) ---

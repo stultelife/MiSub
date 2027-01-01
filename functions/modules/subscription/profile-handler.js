@@ -1,3 +1,5 @@
+import { createSourceNamer } from '../../utils/source-naming.js';
+import { namePreviewNodes, writeSourceName } from '../../services/source-naming.js';
 import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse } from '../utils.js';
 import { parseNodeInfo } from '../utils/geo-utils.js';
@@ -193,9 +195,15 @@ export async function handleProfileMode(
         allManualNodes.push(node);
     }
     // 处理手工节点（直接解析节点URL），并将用户自定义名称写入 URL。
+    const renameManual = createSourceNamer(settings);
     const manualNodeResults = allManualNodes.map((node) => {
         const customName = typeof node.name === 'string' ? node.name.trim() : '';
-        const effectiveUrl = customName ? applyManualNodeName(node.url, customName) : node.url;
+        const effectiveUrl =
+            customName && settings.autoRenameBySource
+                ? writeSourceName(node.url, renameManual(customName, node.group, true))
+                : customName
+                  ? applyManualNodeName(node.url, customName)
+                  : node.url;
 
         const nodeInfo = parseNodeInfo(effectiveUrl);
         return {
@@ -327,6 +335,12 @@ export async function handleProfileMode(
     }
 
     // 合并所有结果
+    for (const result of subscriptionResults) {
+        if (!result.success || !settings.autoRenameBySource) continue;
+        result.nodes = namePreviewNodes(result.nodes, result.subscriptionName, settings).map(
+            (node) => ({ ...node, subscriptionName: result.subscriptionName })
+        );
+    }
     const allResults = [...subscriptionResults, ...manualNodeResults, ...nestedSubProfileResults];
 
     // 统计所有节点
@@ -393,17 +407,22 @@ export async function handleProfileMode(
             });
         }
 
+        const nodesByUrl = new Map(allNodes.map((node) => [node.url, node]));
         processedNodes = transformedUrls.map((transformedUrl) => {
             const nodeInfo = parseNodeInfo(transformedUrl);
-            const originalNode = allNodes.find((n) => {
-                try {
-                    const origUrl = new URL(n.url);
-                    const transUrl = new URL(transformedUrl);
-                    return origUrl.hostname === transUrl.hostname && origUrl.port === transUrl.port;
-                } catch {
-                    return false;
-                }
-            });
+            const originalNode =
+                nodesByUrl.get(transformedUrl) ||
+                allNodes.find((n) => {
+                    try {
+                        const origUrl = new URL(n.url);
+                        const transUrl = new URL(transformedUrl);
+                        return (
+                            origUrl.hostname === transUrl.hostname && origUrl.port === transUrl.port
+                        );
+                    } catch {
+                        return false;
+                    }
+                });
             return {
                 ...nodeInfo,
                 subscriptionName:

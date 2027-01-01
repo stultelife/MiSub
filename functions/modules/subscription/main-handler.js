@@ -665,7 +665,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
                             node &&
                             node.enabled &&
                             typeof node.url === 'string' &&
-                            !node.url.startsWith('http')
+                            (!node.url.startsWith('http') || node.isManualNode)
                         ) {
                             targetMisubs.push(node);
                         }
@@ -1004,6 +1004,7 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
         if (!stats?.sourceCount || stats.upstreamSuccessCount > 0) {
             const cacheSaved = await setCache(storageAdapter, cacheKey, freshNodes, sourceNames, {
                 trafficNodes: config.enableTrafficNode === true,
+                ...(config.autoRenameBySource && { sourceNaming: true }),
             });
             const freshNodeCount = freshNodes.split('\n').filter((line) => line.trim()).length;
             const existingCache = cacheSaved ? null : await storageAdapter.get(cacheKey);
@@ -1072,7 +1073,10 @@ async function handleMisubRequestInternal(context, diagnosticRecord) {
             targetMisubsCount: targetMisubs.length,
             expectedNodeCount: expectedRemoteNodeCount,
             // 让聚合缓存按「是否注入伪节点」区分，开关一变旧缓存立即失效。
-            cacheFlags: { trafficNodes: config.enableTrafficNode === true },
+            cacheFlags: {
+                trafficNodes: config.enableTrafficNode === true,
+                ...(config.autoRenameBySource && { sourceNaming: true }),
+            },
         }));
         performanceDiagnostics.end(diagnosticRecord, 'nodesMs');
         performanceDiagnostics.begin(diagnosticRecord, 'renderMs');

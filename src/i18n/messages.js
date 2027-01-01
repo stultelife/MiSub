@@ -264,6 +264,8 @@ export const messages = {
             urlRequired: '节点链接不能为空',
             fileImportHint: '有现成的节点文件？可直接上传，自动识别（推荐）',
             fileImportPick: '选择文件',
+            clashInvalid: '没有识别到可导入的代理，请检查 YAML 缩进、协议、地址和端口。',
+            clashSkipped: '有 {count} 项无法转换，确认后将仅导入预览中的节点。',
             fileImportEmpty: '文件内容为空',
             fileImportFailed: '读取文件失败',
             fileImportPickedMulti: '已读取 {count} 个文件',
@@ -276,7 +278,7 @@ export const messages = {
             suggestion: '建议：',
             groupOptional: '分组 (可选)',
             groupPlaceholder: '选择或输入新分组...',
-            urlPlaceholder: '输入单个链接，或粘贴多行链接批量导入...',
+            urlPlaceholder: '粘贴节点链接、Clash YAML（proxies:）或代理列表…',
             importPreview: '导入预览',
             nodeCountPreview: '共 {count} 个节点',
             unknownProtocol: '未知',
@@ -833,6 +835,9 @@ export const messages = {
                 '订阅 Token 与管理密码相互独立。若怀疑订阅链接已泄露，请修改此 Token 并保存；旧链接将立即失效。',
             featureControlTitle: '功能控制',
             featureControlDesc: '统一管理节点更新策略、访问日志、流量节点和访问控制开关。',
+            sourceNamingTitle: '按来源自动命名',
+            sourceNamingDesc:
+                '按机场名称或手动分组和地区连续编号，例如 🇸🇬 示例 新加坡 01。不同协议共用编号。自建、默认导入分组保留原名，分组名为「落地」时自动补上落地标记。请停用重复的重命名脚本。',
             nodePersistenceTitle: '节点持久化（D1）',
             nodePersistenceDesc:
                 '开启后订阅组只从 D1 读取已保存的订阅节点，不再实时请求机场；关闭时每次订阅实时拉取机场。',
@@ -2225,6 +2230,10 @@ export const messages = {
             urlRequired: 'Node URL required',
             fileImportHint: 'Have a node file? Upload it to auto-detect (recommended)',
             fileImportPick: 'Choose file',
+            clashInvalid:
+                'No importable proxies. Check YAML indentation, protocol, server and port.',
+            clashSkipped:
+                '{count} entries could not be converted. Only the previewed nodes will be imported.',
             fileImportEmpty: 'File is empty',
             fileImportFailed: 'Failed to read file',
             fileImportPickedMulti: 'Read {count} files',
@@ -2238,7 +2247,8 @@ export const messages = {
             suggestion: 'Suggestion:',
             groupOptional: 'Group (optional)',
             groupPlaceholder: 'Select or enter a new group...',
-            urlPlaceholder: 'Enter one link, or paste multiple lines to import in bulk...',
+            urlPlaceholder:
+                'Enter one link, or paste multiple links, Clash YAML (proxies:) or a proxy list…',
             importPreview: 'Import preview',
             nodeCountPreview: '{count} nodes total',
             unknownProtocol: 'Unknown',
@@ -2813,6 +2823,9 @@ export const messages = {
             featureControlTitle: 'Features',
             featureControlDesc:
                 'Manage node update policy, logs, traffic node and access switches.',
+            sourceNamingTitle: 'Rename nodes by source',
+            sourceNamingDesc:
+                'Use the subscription or manual group and region, sharing numbers across protocols. Auto-created import groups and 自建 keep their labels. The 落地 group adds that tag. Disable conflicting rename scripts.',
             nodePersistenceTitle: 'Node persistence (D1)',
             nodePersistenceDesc:
                 'When on, profiles read saved subscription nodes from D1 instead of fetching providers. When off, every subscription request fetches the provider in real time.',

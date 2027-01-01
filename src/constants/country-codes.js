@@ -6,7 +6,7 @@
 export const COUNTRY_CODE_MAPPING = {
     香港: ['HK', '香港', 'Hong Kong', 'HongKong'],
     台湾: ['TW', '台湾', 'Taiwan', 'Taipei'],
-    新加坡: ['SG', '新加坡', 'Singapore'],
+    新加坡: ['SG', 'SGP', 'SIN', '新加坡', '狮城', '獅城', '星加坡', 'Singapore'],
     日本: ['JP', '日本', 'Japan', 'Tokyo', 'Osaka'],
     美国: ['US', '美国', 'USA', 'United States', 'America'],
     韩国: ['KR', '韩国', 'Korea', 'Seoul'],
